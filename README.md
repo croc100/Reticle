@@ -14,7 +14,9 @@
   </a>
   <img src="https://img.shields.io/badge/platform-macOS%2013%2B-blue" />
   <img src="https://img.shields.io/badge/swift-5.9%2B-orange" />
-  <img src="https://img.shields.io/badge/license-source%20available-lightgrey" />
+  <a href="#license">
+    <img src="https://img.shields.io/badge/license-Apache--2.0%20%2B%20Commons%20Clause-lightgrey" alt="License" />
+  </a>
   <img src="https://img.shields.io/github/v/release/croc100/Reticle?include_prereleases&label=release&color=yellow" />
   <a href="https://github.com/croc100/homebrew-reticle">
     <img src="https://img.shields.io/badge/homebrew-tap-orange?logo=homebrew" alt="Homebrew tap" />
@@ -272,6 +274,17 @@ For bug reports and feature requests, use the [issue tracker](https://github.com
 
 ## License
 
-[Apache 2.0 + Commons Clause](LICENSE) — free to use and modify for personal and non-commercial purposes. Commercial sale or redistribution of the software requires explicit permission from the author.
+**[Apache License 2.0 with the Commons Clause](LICENSE)** — source available, not OSI-approved open source.
+
+GitHub's license detector cannot match this combination, so the sidebar shows **"Other"**. The actual terms are:
+
+| | |
+|---|---|
+| ✅ **Allowed** | Use Reticle for anything, personal or at work. Read, fork, modify and self-build the source. Redistribute modified or unmodified copies, free of charge, with attribution and this license attached. |
+| ❌ **Not allowed** | Selling the software, or selling a product/service whose value derives substantially from it — including paid hosting, support or consulting offered *for Reticle itself*. |
+
+The Commons Clause restricts **selling**, nothing else. Everything the Apache 2.0 license grants — use, modification, distribution, patent grant — still applies.
+
+Need a commercial license? [Open an issue](https://github.com/croc100/Reticle/issues) or contact the author.
 
 © 2026 croc100
