@@ -30,7 +30,7 @@ jobs:
           # Swift needs a real build, so it runs where the rest of CI runs.
           - language: swift
             build-mode: autobuild
-            runner: macos-14
+            runner: macos-latest
           # The Astro site under site/ — source scan, no build needed.
           - language: javascript-typescript
             build-mode: none
