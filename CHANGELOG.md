@@ -76,6 +76,26 @@ All notable changes to Reticle are documented here.
   share one path
 - All upload handling moved out of `CaptureCoordinator` into `UploadService`
 
+### Region capture — ShareX parity
+- New **Region Capture** settings tab, laid out like ShareX's: background dim, screen-wide crosshair,
+  magnifier (round/square, pixel count, pixel size), info readout, window detection, animated border,
+  and a "Reset to ShareX defaults" button.
+- Defaults now follow ShareX: ~10% dim, no screen-wide crosshair, round 15×15 loupe at 10 pt per pixel.
+- Animated dashed ("marching ants") border on the selection and on the hovered window.
+- Arrow keys move the cursor by one pixel (⇧ for ten) while picking a region.
+- Right-click while dragging drops the selection in progress; right-click otherwise cancels.
+
+### Fixes
+- Screenshots on Retina displays were captured at half resolution (SCK was asked for points, not pixels).
+- Window detection compared Quartz and AppKit coordinates, so hovering picked the window mirrored
+  across the middle of the screen and click-to-capture grabbed the wrong area.
+- Overlays on a second display were placed with Quartz frames and only received mouse moves when
+  key: no loupe, crosshair or window highlight there, and the first click was swallowed.
+- Pressing the capture hotkey while the overlay was open stacked a second overlay and left the
+  first one stuck on screen. Further presses are now ignored until the capture finishes.
+- A missing Screen Recording permission now shows what to turn on and offers to relaunch,
+  instead of a generic "Capture failed".
+
 ---
 
 ## [0.1.0] — 2026-06-01

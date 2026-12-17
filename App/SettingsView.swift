@@ -16,6 +16,8 @@ struct SettingsView: View {
                 .tabItem { Label("General",   systemImage: "gearshape") }
             HotkeysTab()
                 .tabItem { Label("Hotkeys",   systemImage: "keyboard") }
+            RegionCaptureTab()
+                .tabItem { Label("Region Capture", systemImage: "viewfinder") }
             OutputTab()
                 .tabItem { Label("Output",    systemImage: "square.and.arrow.down") }
             PipelineTab()
@@ -27,7 +29,7 @@ struct SettingsView: View {
             WorkflowsTab()
                 .tabItem { Label("Workflows", systemImage: "flowchart") }
         }
-        .frame(width: 580, height: 440)
+        .frame(width: 660, height: 460)
     }
 }
 
@@ -139,6 +141,65 @@ private struct GeneralTab: View {
                         }
                     }
                 }
+            }
+        }
+        .formStyle(.grouped)
+        .padding()
+    }
+}
+
+// MARK: - Region Capture Tab
+
+/// The overlay's look and feel, named and laid out like ShareX's
+/// Task settings → Region capture, so ShareX users find the same switches.
+private struct RegionCaptureTab: View {
+    @Default(.regionDimStrength)         var dimStrength
+    @Default(.regionShowScreenCrosshair) var showScreenCrosshair
+    @Default(.regionShowMagnifier)       var showMagnifier
+    @Default(.regionSquareMagnifier)     var squareMagnifier
+    @Default(.regionMagnifierPixelCount) var magnifierPixelCount
+    @Default(.regionMagnifierPixelSize)  var magnifierPixelSize
+    @Default(.regionShowInfo)            var showInfo
+    @Default(.regionDetectWindows)       var detectWindows
+    @Default(.regionAnimatedBorder)      var animatedBorder
+
+    var body: some View {
+        Form {
+            Section("Screen") {
+                LabeledContent("Background dim") {
+                    HStack {
+                        Slider(value: $dimStrength, in: 0...0.9, step: 0.05)
+                        Text("\(Int((dimStrength * 100).rounded()))%")
+                            .monospacedDigit().frame(width: 40, alignment: .trailing)
+                    }
+                }
+                Toggle("Show screen-wide crosshair", isOn: $showScreenCrosshair)
+                Toggle("Animated selection border", isOn: $animatedBorder)
+            }
+
+            Section("Magnifier") {
+                Toggle("Show magnifier", isOn: $showMagnifier)
+                if showMagnifier {
+                    Toggle("Square magnifier", isOn: $squareMagnifier)
+                    Stepper(value: $magnifierPixelCount, in: 5...31, step: 2) {
+                        Text("Pixel count: \(magnifierPixelCount)")
+                    }
+                    Stepper(value: $magnifierPixelSize, in: 3...20) {
+                        Text("Pixel size: \(magnifierPixelSize)")
+                    }
+                }
+                Toggle("Show position, size and colour info", isOn: $showInfo)
+            }
+
+            Section("Selection") {
+                Toggle("Detect windows (click to capture the window under the cursor)", isOn: $detectWindows)
+                Text("Drag to select · Click a window to capture it · Arrow keys move the cursor by 1 px "
+                     + "(⇧ for 10) · Right-click drops the selection, or cancels · Esc cancels")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Button("Reset to ShareX defaults") { RegionCaptureOptions.resetToShareXDefaults() }
             }
         }
         .formStyle(.grouped)
