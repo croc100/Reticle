@@ -78,22 +78,18 @@ jobs:
           key: ${{ runner.os }}-spm-release-v2-${{ hashFiles('Package.resolved') }}
           restore-keys: ${{ runner.os }}-spm-v2-
 
-      - name: Build release binary
-        run: swift build -c release --product ReticleApp
+      # ── Build + assemble .app bundle ──────────────────────────────────────
+      # The script builds the executable, wraps it in a bundle, and extracts the
+      # App Intents metadata that Shortcuts and Spotlight read.  Without that
+      # step the Shortcuts actions ship but stay invisible.
+      - name: Build Reticle.app
+        run: scripts/package-app.sh build
 
-      # ── Assemble .app bundle ──────────────────────────────────────────────
-      # swift build produces a bare executable; we wrap it in a minimal .app
-      # bundle so macOS treats it as a proper application.
-      - name: Create Reticle.app bundle
+      - name: Verify App Intents metadata
         run: |
-          APP="build/Reticle.app"
-          mkdir -p "$APP/Contents/MacOS"
-          mkdir -p "$APP/Contents/Resources"
-          cp .build/release/ReticleApp "$APP/Contents/MacOS/Reticle"
-          cp App/Info.plist "$APP/Contents/Info.plist"
-          # Copy icon if present
-          [ -f "Resources/AppIcon.icns" ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
-          chmod +x "$APP/Contents/MacOS/Reticle"
+          DATA="build/Reticle.app/Contents/Resources/Metadata.appintents/extract.actionsdata"
+          test -f "$DATA" || { echo "::error::App Intents metadata missing from the bundle"; exit 1; }
+          python3 -c "import json,sys; d=json.load(open(sys.argv[1])); a=len(d.get('actions',[])); print(a,'actions,',len(d.get('autoShortcuts',[])),'app shortcuts'); sys.exit('::error::no App Intents actions were extracted' if a==0 else 0)" "$DATA"
 
       # ── Code-sign (ad-hoc for unsigned build) ────────────────────────────
       # Ad-hoc signing lets the binary run on the build machine and pass

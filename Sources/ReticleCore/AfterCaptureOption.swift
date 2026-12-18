@@ -130,6 +130,20 @@ public enum AfterCaptureOption: String, CaseIterable, Codable, Sendable, Default
         }
     }
 
+    /// The name workflow profiles (and App Intents) use to force this output.
+    /// `nil` for tasks that are not output destinations.
+    public var workflowDestinationName: String? {
+        switch self {
+        case .copyToClipboard:  return "clipboard"
+        case .saveToFile:       return "localFile"
+        case .uploadToImgur:    return "imgur"
+        case .uploadToS3:       return "s3"
+        case .uploadToSFTP:     return "sftp"
+        case .uploadCustomHTTP: return "customHTTP"
+        default:                return nil
+        }
+    }
+
     /// Tasks that require saveToFile to have run first (need an output URL).
     public var requiresSave: Bool {
         switch self {

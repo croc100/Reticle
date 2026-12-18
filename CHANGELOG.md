@@ -20,6 +20,17 @@ All notable changes to Reticle are documented here.
 - Capture history records the uploaded link, destination and deletion link, with
   search and copy / open / re-upload actions
 
+### Automation (macOS-only leverage)
+- **Shortcuts actions via App Intents** — Capture Screenshot, Capture and Upload,
+  Upload File, Get Last Upload Link, Scan QR Code, Start / Stop Screen Recording.
+  Usable from Shortcuts, Spotlight, Siri and the `shortcuts` CLI, with Siri
+  phrases registered through `AppShortcutsProvider`
+- `scripts/package-app.sh` builds the `.app` with the `Metadata.appintents`
+  bundle that Shortcuts reads — `swift build` alone does not produce it, so the
+  actions would otherwise ship invisible. CI builds and verifies it
+- Capture and upload now have awaitable entry points, so an action can hand the
+  resulting file or link to the next Shortcuts step
+
 ### Usability
 - **Uploads panel** — every upload now has a row with live progress, cancel and
   retry; the menu bar icon shows uploading / failed state and the Upload menu

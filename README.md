@@ -141,6 +141,7 @@ query parameters, headers, and the thumbnail and deletion links.
 |---|:---:|
 | Screen color picker (loupe + HEX copy) | ✅ |
 | QR code — generate from text, scan from a screen region | ✅ |
+| Shortcuts / App Intents actions (7) | ✅ |
 | Searchable capture history (filename, link, destination) | ✅ |
 | Clipboard history (⌘⇧V, configurable size) | ✅ |
 | Clipboard entry → upload · pin · OCR · save · open link | ✅ |
@@ -149,6 +150,32 @@ query parameters, headers, and the thumbnail and deletion links.
 | Customizable global hotkeys | ✅ |
 | Launch at login (SMAppService) | ✅ |
 | SFTP / S3 Test Connection | ✅ |
+
+---
+
+## Shortcuts & automation
+
+Reticle ships **App Intents**, so every capture is scriptable from Shortcuts, Spotlight, Siri, the `shortcuts` CLI, Raycast, Alfred, Keyboard Maestro — anything that can run a Shortcut. This is the part ShareX cannot do on macOS.
+
+| Action | Returns |
+|---|---|
+| **Capture Screenshot** — region · window · full screen · last region | the image (PNG) |
+| **Capture and Upload** | the public link |
+| **Upload File** — hand it any file | the public link |
+| **Get Last Upload Link** | the most recent link |
+| **Scan QR Code** — pick an area, read the code | the decoded text |
+| **Start / Stop Screen Recording** | the video file |
+
+```bash
+# Capture a region, upload it, print the link
+shortcuts run "Capture and Upload"
+```
+
+Siri phrases are registered too — *"Take a screenshot with Reticle"*, *"Scan a QR code with Reticle"*.
+
+> **Building it yourself:** Shortcuts only sees these actions when the `.app` carries the
+> `Metadata.appintents` bundle, which `swift build` does not produce. Build the app with
+> `scripts/package-app.sh` (CI uses the same script) rather than assembling the bundle by hand.
 
 ---
 
@@ -195,6 +222,7 @@ ShareX is the undisputed best screenshot tool — on Windows. Reticle aims for *
 | Upload file / clipboard / drop zone | ✅ | ✅ |
 | Upload history with deletion links | ✅ | ✅ |
 | QR code generate / scan | ✅ | ✅ |
+| Shortcuts · Spotlight · Siri automation | ✅ | — |
 | Screen recording (MP4 / GIF) | ✅ | ✅ |
 
 ---
@@ -239,9 +267,12 @@ Grab the latest `Reticle-x.x.x.dmg` from [Releases](https://github.com/croc100/R
 ```bash
 git clone https://github.com/croc100/Reticle.git
 cd Reticle
-swift build -c release
+scripts/package-app.sh          # → build/Reticle.app, with Shortcuts actions
 # Or open Package.swift in Xcode → select ReticleApp scheme → Run
 ```
+
+`swift build -c release` alone produces a bare executable without the App Intents
+metadata, so the Shortcuts actions will not appear.
 
 Grant **Screen Recording** permission on first launch.  
 Grant **Accessibility** permission for scroll capture and hotkey recording.

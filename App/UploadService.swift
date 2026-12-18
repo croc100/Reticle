@@ -172,29 +172,77 @@ final class UploadService {
             byteCount: payload.data.count)
 
         let task = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let result = try await uploader.upload(payload) { fraction in
-                    Task { @MainActor in activity.update(id: id, fraction: fraction) }
-                }
-                guard !Task.isCancelled else { return }
-                activity.succeed(id: id, url: result.url, deletionURL: result.deletionURL)
-                await self.finish(
-                    result: result, options: options, historyID: historyID, notify: notify)
-            } catch is CancellationError {
-                activity.cancel(id: id)
-            } catch {
-                activity.fail(id: id, message: error.localizedDescription)
-                await Self.postNotification(
-                    title: "Upload failed — \(uploader.displayName)",
-                    body: error.localizedDescription)
-            }
+            _ = await self?.perform(
+                payload, to: uploader, options: options,
+                historyID: historyID, notify: notify, activityID: id)
         }
 
         activity.register(task: task, for: id)
         activity.register(retry: { [weak self] in
             self?.send(payload, to: uploader, options: options, historyID: historyID, notify: notify)
         }, for: id)
+    }
+
+    /// Uploads and waits for the link.
+    ///
+    /// Shortcuts actions have to hand a URL back to the next step, so they need
+    /// the result rather than a fire-and-forget task.  The first destination is
+    /// awaited; any others still run in the background.
+    func uploadAwaiting(
+        _ payload: UploadPayload,
+        options: Set<AfterCaptureOption>,
+        historyID: UUID? = nil
+    ) async -> UploadResult? {
+        let built = destinations(for: options)
+        for problem in built.problems { report(problem) }
+        guard let first = built.uploaders.first else { return nil }
+
+        for other in built.uploaders.dropFirst() {
+            send(payload, to: other, options: options, historyID: historyID, notify: false)
+        }
+
+        let id = UploadActivityCenter.shared.begin(
+            filename: payload.filename,
+            destination: first.displayName,
+            byteCount: payload.data.count)
+        return await perform(
+            payload, to: first, options: options,
+            historyID: historyID, notify: false, activityID: id)
+    }
+
+    /// The upload itself, shared by the awaited and fire-and-forget paths.
+    @discardableResult
+    private func perform(
+        _ payload: UploadPayload,
+        to uploader: any Uploader,
+        options: Set<AfterCaptureOption>,
+        historyID: UUID?,
+        notify: Bool,
+        activityID id: UUID
+    ) async -> UploadResult? {
+        let activity = UploadActivityCenter.shared
+        do {
+            let result = try await uploader.upload(payload) { fraction in
+                Task { @MainActor in activity.update(id: id, fraction: fraction) }
+            }
+            guard !Task.isCancelled else { return nil }
+            activity.succeed(id: id, url: result.url, deletionURL: result.deletionURL)
+            let link = await finish(result: result, options: options, historyID: historyID, notify: notify)
+            return UploadResult(
+                url: link,
+                deletionURL: result.deletionURL,
+                thumbnailURL: result.thumbnailURL,
+                destination: result.destination)
+        } catch is CancellationError {
+            activity.cancel(id: id)
+            return nil
+        } catch {
+            activity.fail(id: id, message: error.localizedDescription)
+            await Self.postNotification(
+                title: "Upload failed — \(uploader.displayName)",
+                body: error.localizedDescription)
+            return nil
+        }
     }
 
     /// Uploads an image, encoding it as PNG first.
@@ -216,12 +264,15 @@ final class UploadService {
 
     // MARK: - Completion
 
+    /// - Returns: the link that ended up on the clipboard — shortened when a
+    ///   shortener is configured, so callers report the same URL the user has.
+    @discardableResult
     private func finish(
         result: UploadResult,
         options: Set<AfterCaptureOption>,
         historyID: UUID?,
         notify: Bool
-    ) async {
+    ) async -> URL {
         var link = result.url
         if options.contains(.shortenURL) {
             do {
@@ -245,6 +296,7 @@ final class UploadService {
 
         if options.contains(.openUploadedURL) { NSWorkspace.shared.open(link) }
         if notify { await Self.postNotification(title: "Upload complete", body: link.absoluteString) }
+        return link
     }
 
     /// Runs `url` through the configured shortener; returns it unchanged when
@@ -288,6 +340,20 @@ final class UploadService {
             }
         }
         return options
+    }
+
+    /// The first upload destination whose settings are complete, for callers
+    /// that were told to upload but not where to.
+    func firstReadyUploadDestination() -> AfterCaptureOption? {
+        let configured = Set(Defaults[.afterCaptureOptions])
+        let order: [AfterCaptureOption] = [
+            .uploadCustomHTTP, .uploadToS3, .uploadToSFTP, .uploadToImgur,
+        ]
+        // Prefer one the user already turned on.
+        if let enabled = order.first(where: { configured.contains($0) && !destinations(for: [$0]).isEmpty }) {
+            return enabled
+        }
+        return order.first { !destinations(for: [$0]).isEmpty }
     }
 
     /// Uploads a file from disk.

@@ -4,8 +4,8 @@ import ReticleRecorder
 @main
 struct ReticleApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-    @StateObject private var coordinator       = CaptureCoordinator()
-    @StateObject private var recorderController = ScreenRecorderController()
+    @StateObject private var coordinator        = CaptureCoordinator.shared
+    @StateObject private var recorderController = ScreenRecorderController.shared
     @StateObject private var uploads            = UploadActivityCenter.shared
 
     /// Holds global hotkey registrations for the app lifetime.

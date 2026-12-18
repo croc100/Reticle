@@ -16,6 +16,10 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Dependencies
 
+    /// Shared instance — the SwiftUI scene and the App Intents both drive this
+    /// one coordinator, so an intent reuses the overlay the app already owns.
+    static let shared = CaptureCoordinator()
+
     private let capturer  = Capturer()
     private let provider  = DisplayProvider()
     private let pipeline  = PipelineRunner()
@@ -46,12 +50,17 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Overlay flow
 
-    private func runOverlayCapture(profileDestinations: [String]? = nil) async {
+    @discardableResult
+    private func runOverlayCapture(
+        profileDestinations: [String]? = nil,
+        destinations: [String]? = nil,
+        awaitUpload: Bool = false
+    ) async -> CaptureOutcome? {
         do {
             await applyDelay()
 
             let (displays, scWindows) = try await provider.fetchContent()
-            guard !displays.isEmpty else { return }
+            guard !displays.isEmpty else { return nil }
 
             var backgrounds: [(frame: CGRect, image: CGImage)] = []
             for display in displays {
@@ -60,17 +69,72 @@ final class CaptureCoordinator: ObservableObject {
             }
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
-            guard case .captured(let image, let sourceRect, let scale) = result else { return }
+            guard case .captured(let image, let sourceRect, let scale) = result else { return nil }
 
             // Persist for Last Region
             Defaults[.lastCaptureRect] = StoredRect(sourceRect)
 
             // ⌘C / ⌘S in the overlay override the destinations for this one capture.
-            let destinations = overlay.finishIntent.forcedDestinations ?? profileDestinations
+            let effective = destinations ?? overlay.finishIntent.forcedDestinations ?? profileDestinations
 
-            await finalize(image: image, sourceRect: sourceRect, scaleFactor: scale, profileDestinations: destinations)
+            return await finalize(
+                image: image, sourceRect: sourceRect, scaleFactor: scale,
+                profileDestinations: effective, awaitUpload: awaitUpload)
 
-        } catch { showError(error) }
+        } catch {
+            showError(error)
+            return nil
+        }
+    }
+
+    /// Shows the region overlay purely to get an image back — no pipeline, no
+    /// saving.  Used by the QR scanner and by automations that only read.
+    private func pickRegionImage() async -> CGImage? {
+        do {
+            let (displays, scWindows) = try await provider.fetchContent()
+            guard !displays.isEmpty else { return nil }
+            var backgrounds: [(frame: CGRect, image: CGImage)] = []
+            for display in displays {
+                let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
+                backgrounds.append((frame: display.frame, image: shot.image))
+            }
+            let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
+            guard case .captured(let image, _, _) = result else { return nil }
+            return image
+        } catch {
+            showError(error)
+            return nil
+        }
+    }
+
+    /// Full-screen and last-region captures that report their result.
+    private func runFullScreenCapture(destinations: [String]?, awaitUpload: Bool) async -> CaptureOutcome? {
+        do {
+            await applyDelay()
+            let shot = try await capturer.capture(mode: .fullScreen(displayID: CGMainDisplayID()))
+            return await finalize(
+                image: shot.image, sourceRect: shot.sourceRect, scaleFactor: shot.scaleFactor,
+                profileDestinations: destinations, awaitUpload: awaitUpload)
+        } catch {
+            showError(error)
+            return nil
+        }
+    }
+
+    private func runLastRegionCapture(destinations: [String]?, awaitUpload: Bool) async -> CaptureOutcome? {
+        guard let stored = Defaults[.lastCaptureRect] else {
+            return await runOverlayCapture(destinations: destinations, awaitUpload: awaitUpload)
+        }
+        do {
+            await applyDelay()
+            let shot = try await capturer.capture(mode: .region(stored.cgRect))
+            return await finalize(
+                image: shot.image, sourceRect: shot.sourceRect, scaleFactor: shot.scaleFactor,
+                profileDestinations: destinations, awaitUpload: awaitUpload)
+        } catch {
+            showError(error)
+            return nil
+        }
     }
 
     // MARK: - QR / barcode scan
@@ -185,11 +249,16 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Window Picker
 
-    private func runWindowPicker(profileDestinations: [String]? = nil) async {
+    @discardableResult
+    private func runWindowPicker(
+        profileDestinations: [String]? = nil,
+        destinations: [String]? = nil,
+        awaitUpload: Bool = false
+    ) async -> CaptureOutcome? {
         do {
             await applyDelay()
             let (displays, scWindows) = try await provider.fetchContent()
-            guard !displays.isEmpty else { return }
+            guard !displays.isEmpty else { return nil }
 
             var backgrounds: [(frame: CGRect, image: CGImage)] = []
             for display in displays {
@@ -198,11 +267,16 @@ final class CaptureCoordinator: ObservableObject {
             }
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows, windowPickerMode: true)
-            guard case .captured(let image, let sourceRect, let scale) = result else { return }
+            guard case .captured(let image, let sourceRect, let scale) = result else { return nil }
 
             Defaults[.lastCaptureRect] = StoredRect(sourceRect)
-            await finalize(image: image, sourceRect: sourceRect, scaleFactor: scale, profileDestinations: profileDestinations)
-        } catch { showError(error) }
+            return await finalize(
+                image: image, sourceRect: sourceRect, scaleFactor: scale,
+                profileDestinations: destinations ?? profileDestinations, awaitUpload: awaitUpload)
+        } catch {
+            showError(error)
+            return nil
+        }
     }
 
     // MARK: - Scroll Capture
@@ -256,7 +330,14 @@ final class CaptureCoordinator: ObservableObject {
 
     private let maskRenderer = MaskRenderer()
 
-    private func finalize(image: CGImage, sourceRect: CGRect, scaleFactor: CGFloat, profileDestinations: [String]? = nil) async {
+    @discardableResult
+    private func finalize(
+        image: CGImage,
+        sourceRect: CGRect,
+        scaleFactor: CGFloat,
+        profileDestinations: [String]? = nil,
+        awaitUpload: Bool = false
+    ) async -> CaptureOutcome? {
         do {
             // Compute effective option set. When a workflow profile provides explicit output
             // destinations we replace only the "where to send" options and keep all other
@@ -369,11 +450,20 @@ final class CaptureCoordinator: ObservableObject {
             }
 
             // Uploads — one service, one completion path, for every destination.
-            UploadService.shared.uploadImage(
-                finalImage,
-                filename: ctx.outputURLs.first?.lastPathComponent ?? "screenshot.png",
-                options: optSet,
-                historyID: histItem.id)
+            // Callers that need the link (App Intents) wait for the first one.
+            let filename = ctx.outputURLs.first?.lastPathComponent ?? "screenshot.png"
+            var uploadedURL: URL?
+            if awaitUpload {
+                if let data = ImageEncoding.pngData(from: finalImage) {
+                    let payload = UploadPayload(
+                        data: data, filename: filename, contentType: "image/png")
+                    uploadedURL = await UploadService.shared.uploadAwaiting(
+                        payload, options: optSet, historyID: histItem.id)?.url
+                }
+            } else {
+                UploadService.shared.uploadImage(
+                    finalImage, filename: filename, options: optSet, historyID: histItem.id)
+            }
 
             if optSet.contains(.scanQRCode) {
                 Task {
@@ -398,7 +488,15 @@ final class CaptureCoordinator: ObservableObject {
                 }
             }
 
-        } catch { showError(error) }
+            return CaptureOutcome(
+                image: finalImage,
+                fileURL: ctx.outputURLs.first,
+                uploadedURL: uploadedURL)
+
+        } catch {
+            showError(error)
+            return nil
+        }
     }
 
     // MARK: - Delay
@@ -432,5 +530,63 @@ final class CaptureCoordinator: ObservableObject {
             // Non-fatal: directory may already exist or we lack permission.
             print("[Reticle] createDirectoryIfNeeded failed for \(url.path): \(error.localizedDescription)")
         }
+    }
+}
+
+// MARK: - CaptureOutcome
+
+/// What a capture produced, for callers that need the result rather than the
+/// side effects — App Intents hand these values to the next Shortcuts step.
+struct CaptureOutcome: Sendable {
+    /// The image as the pipeline left it: masked, redacted, bordered, watermarked.
+    let image: CGImage
+    /// Where it was saved, when saving was part of the pipeline.
+    let fileURL: URL?
+    /// The link it was uploaded to, when the caller asked to upload.
+    let uploadedURL: URL?
+}
+
+// MARK: - Intent-facing capture
+
+extension CaptureCoordinator {
+
+    /// Which capture an automation asked for.
+    enum IntentCaptureArea: Sendable {
+        case region
+        case fullScreen
+        case lastRegion
+        case window
+    }
+
+    /// Runs a capture on behalf of an automation and reports what it produced.
+    ///
+    /// Destinations are forced for this one capture: the caller says whether it
+    /// wants a file and whether it wants a link, so a Shortcut gets a
+    /// predictable result no matter how the pipeline happens to be configured.
+    func capture(
+        area: IntentCaptureArea,
+        saveToFile: Bool = true,
+        upload: Bool = false
+    ) async -> CaptureOutcome? {
+        var destinations: [String] = []
+        if saveToFile { destinations.append("localFile") }
+        if upload,
+           let option = UploadService.shared.firstReadyUploadDestination(),
+           let name = option.workflowDestinationName {
+            destinations.append(name)
+        }
+
+        switch area {
+        case .region:     return await runOverlayCapture(destinations: destinations, awaitUpload: upload)
+        case .window:     return await runWindowPicker(destinations: destinations, awaitUpload: upload)
+        case .fullScreen: return await runFullScreenCapture(destinations: destinations, awaitUpload: upload)
+        case .lastRegion: return await runLastRegionCapture(destinations: destinations, awaitUpload: upload)
+        }
+    }
+
+    /// Picks a region and decodes the codes inside it.
+    func scanCodes() async throws -> [QRCodeTool.Barcode] {
+        guard let image = await pickRegionImage() else { return [] }
+        return try await QRCodeTool.decode(image)
     }
 }
