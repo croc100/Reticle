@@ -20,6 +20,14 @@ All notable changes to Reticle are documented here.
 - Capture history records the uploaded link, destination and deletion link, with
   search and copy / open / re-upload actions
 
+### System integration
+- **Services menu** — Upload with Reticle (files · images · text), Pin to Screen
+  with Reticle, and Extract Text with Reticle, so a selection in any app can go
+  through Reticle with no window and no drag
+- **Share sheet** — Share… on the capture notification, in the capture history
+  and on a pinned image, sharing either the file or the uploaded link
+- Pinned images gained a context menu: share, copy, upload, close
+
 ### Search
 - **Spotlight indexing** — captures are published to the system index with their
   thumbnail, dimensions, upload link and the **text read out of the image**, so a

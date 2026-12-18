@@ -104,6 +104,12 @@ private struct HistoryView: View {
                                         Divider()
                                     }
                                     if let url = item.fileURL {
+                                        ShareLink("Share…", item: url)
+                                    }
+                                    if let link = item.uploadURL.flatMap(URL.init(string:)) {
+                                        ShareLink("Share Link…", item: link)
+                                    }
+                                    if let url = item.fileURL {
                                         Button("Reveal in Finder") {
                                             NSWorkspace.shared.activateFileViewerSelecting([url])
                                         }

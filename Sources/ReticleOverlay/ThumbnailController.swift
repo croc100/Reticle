@@ -205,6 +205,9 @@ private final class ThumbnailHostingView: NSView, NSDraggingSource {
             copyPathItem.representedObject = url
         }
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Share…",
+                     action: #selector(menuShare), keyEquivalent: "")
+            .target = self
         menu.addItem(withTitle: "Copy Image",
                      action: #selector(menuCopyImage), keyEquivalent: "")
             .target = self
@@ -222,6 +225,15 @@ private final class ThumbnailHostingView: NSView, NSDraggingSource {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url.path(percentEncoded: false), forType: .string)
     }
+    /// The system share sheet — AirDrop, Messages, Mail, Notes, whatever the
+    /// user has.  Sharing the saved file keeps its name; a capture that was
+    /// never saved shares as an image.
+    @objc private func menuShare() {
+        let items: [Any] = savedURL.map { [$0] } ?? [NSImage(cgImage: image, size: .zero)]
+        let picker = NSSharingServicePicker(items: items)
+        picker.show(relativeTo: bounds, of: self, preferredEdge: .minY)
+    }
+
     @objc private func menuCopyImage() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([NSImage(cgImage: image, size: .zero)])

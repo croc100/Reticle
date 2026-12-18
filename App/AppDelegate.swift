@@ -16,6 +16,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Bring the drop zone back if it was left open.
         UploadDropPanel.shared.restoreIfNeeded()
 
+        // Put Reticle in the system Services menu.
+        ServicesProvider.register()
+
         // Republish the capture history to Spotlight — the system drops an
         // app's index on reinstall and after some OS updates.
         CaptureHistoryManager.shared.reindexSpotlight()

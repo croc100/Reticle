@@ -142,6 +142,8 @@ query parameters, headers, and the thumbnail and deletion links.
 | Screen color picker (loupe + HEX copy) | ✅ |
 | QR code — generate from text, scan from a screen region | ✅ |
 | Shortcuts / App Intents actions (7) | ✅ |
+| System Services (upload · pin · OCR from any app) | ✅ |
+| Share sheet (AirDrop · Messages · Mail · Notes) | ✅ |
 | Searchable capture history (filename, link, destination, text) | ✅ |
 | Spotlight-indexed captures, including their OCR text | ✅ |
 | Clipboard history (⌘⇧V, configurable size) | ✅ |
@@ -173,6 +175,24 @@ shortcuts run "Capture and Upload"
 ```
 
 Siri phrases are registered too — *"Take a screenshot with Reticle"*, *"Scan a QR code with Reticle"*.
+
+### Services menu
+
+Reticle registers three system services, so anything selected in another app can
+go through it without a window or a drag — right-click → **Services**:
+
+| Service | Works on |
+|---|---|
+| **Upload with Reticle** | files · images · text |
+| **Pin to Screen with Reticle** | files · images |
+| **Extract Text with Reticle** | files · images |
+
+> Services appear once macOS has seen the app — move it to `/Applications` and launch
+> it once. If the menu is stale, run `/System/Library/CoreServices/pbs -flush`.
+
+Captures can go the other way too: **Share…** on the capture notification, in the
+history panel and on a pinned image opens the system share sheet (AirDrop,
+Messages, Mail, Notes), sharing either the file or the uploaded link.
 
 ### Spotlight
 
@@ -236,6 +256,7 @@ ShareX is the undisputed best screenshot tool — on Windows. Reticle aims for *
 | QR code generate / scan | ✅ | ✅ |
 | Shortcuts · Spotlight · Siri automation | ✅ | — |
 | Captures searchable by the text inside them | ✅ | ❌ |
+| System Services / share sheet integration | ✅ | — |
 | Screen recording (MP4 / GIF) | ✅ | ✅ |
 
 ---
