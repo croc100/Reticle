@@ -1148,17 +1148,28 @@ final class OverlayView: NSView {
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 {   // ESC
             if editingTextField != nil { window?.makeFirstResponder(self) }
+            else if viewModel?.showsShortcutHelp == true { viewModel?.showsShortcutHelp = false }
             else { delegate?.overlayViewDidCancel(self) }
             return
         }
         if event.keyCode == 36 || event.keyCode == 76 { requestFinish(); return }  // Return/Enter
-        // ⌘Z — undo (don't intercept while a text field is active; let it handle its own undo)
+        // ⌘Z / ⇧⌘Z — undo and redo (a live text field keeps its own undo)
         if event.keyCode == 6 && event.modifierFlags.contains(.command) && editingTextField == nil,
            let vm = viewModel {
-            vm.undo()
+            if event.modifierFlags.contains(.shift) { vm.redo() } else { vm.undo() }
             selectedAnnotation = nil; selectedAnnotations.removeAll()
             needsDisplay = true; return
         }
+        // ⌘C / ⌘S — finish straight to the clipboard or to a file.
+        if event.modifierFlags.contains(.command), editingTextField == nil, let vm = viewModel,
+           let character = event.charactersIgnoringModifiers?.lowercased().first,
+           character == "c" || character == "s" {
+            guard vm.hasSelection else { return }
+            vm.finishIntent = character == "c" ? .copyOnly : .saveOnly
+            requestFinish()
+            return
+        }
+        if handleToolShortcut(event) { return }
         if (event.keyCode == 51 || event.keyCode == 117), let vm = viewModel {
             vm.pushUndo()
             if !selectedAnnotations.isEmpty {
@@ -1172,6 +1183,28 @@ final class OverlayView: NSView {
             needsDisplay = true; return
         }
         super.keyDown(with: event)
+    }
+
+    /// Single-key tool switching, plus `?` for the cheat sheet.
+    ///
+    /// Only fires with no command/option/control held and no text field open, so
+    /// typing into an annotation never changes the tool under the user.
+    private func handleToolShortcut(_ event: NSEvent) -> Bool {
+        guard editingTextField == nil, let vm = viewModel else { return false }
+        let blocking: NSEvent.ModifierFlags = [.command, .option, .control]
+        guard event.modifierFlags.isDisjoint(with: blocking) else { return false }
+        guard let character = event.charactersIgnoringModifiers?.first else { return false }
+
+        if character == "?" {
+            vm.showsShortcutHelp.toggle()
+            return true
+        }
+        guard let tool = AnnotationTool.forShortcut(character) else { return false }
+        vm.activeTool = tool
+        selectedAnnotation = nil
+        selectedAnnotations.removeAll()
+        needsDisplay = true
+        return true
     }
 
     private func beginTextInput(at pt: NSPoint, vm: OverlayViewModel) {

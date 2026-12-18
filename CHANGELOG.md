@@ -4,6 +4,80 @@ All notable changes to Reticle are documented here.
 
 ---
 
+## [Unreleased]
+
+### Uploads — ShareX parity
+- **ShareX `.sxcu` custom uploader import** — destinations written for ShareX work
+  unchanged, including `{json:…}` / `{header:…}` / `{response}` response templates,
+  the legacy `$json:…$` syntax, extra form arguments, query parameters, headers,
+  and multipart / binary / form-urlencoded / bodyless request bodies
+- Several named custom destinations, selectable in Settings → Pipeline
+- Thumbnail and **deletion links** are captured from the response
+- **URL shorteners** — is.gd, v.gd, TinyURL, or any custom HTTP shortener, as an
+  after-upload step; a failed shortener never loses the working link
+- **Upload anything** — `Upload File…`, `Upload from Clipboard` (image, file or
+  text), and a floating **drop zone** that uploads whatever is dropped on it
+- Capture history records the uploaded link, destination and deletion link, with
+  search and copy / open / re-upload actions
+
+### System integration
+- **Services menu** — Upload with Reticle (files · images · text), Pin to Screen
+  with Reticle, and Extract Text with Reticle, so a selection in any app can go
+  through Reticle with no window and no drag
+- **Share sheet** — Share… on the capture notification, in the capture history
+  and on a pinned image, sharing either the file or the uploaded link
+- Pinned images gained a context menu: share, copy, upload, close
+
+### Search
+- **Spotlight indexing** — captures are published to the system index with their
+  thumbnail, dimensions, upload link and the **text read out of the image**, so a
+  phrase remembered from a screenshot finds it from `⌘Space`. Opening a result
+  opens the capture; when it was never saved, the history panel opens instead
+- The text is read from the finished capture, after static masks and PII
+  redaction, so redacted content is never indexed
+- One OCR pass now serves the result panel and the index together
+- In-app history search covers the recognised text as well
+- Both switches live in Settings → General → Spotlight; turning indexing off
+  withdraws everything already published
+
+### Automation (macOS-only leverage)
+- **Shortcuts actions via App Intents** — Capture Screenshot, Capture and Upload,
+  Upload File, Get Last Upload Link, Scan QR Code, Start / Stop Screen Recording.
+  Usable from Shortcuts, Spotlight, Siri and the `shortcuts` CLI, with Siri
+  phrases registered through `AppShortcutsProvider`
+- `scripts/package-app.sh` builds the `.app` with the `Metadata.appintents`
+  bundle that Shortcuts reads — `swift build` alone does not produce it, so the
+  actions would otherwise ship invisible. CI builds and verifies it
+- Capture and upload now have awaitable entry points, so an action can hand the
+  resulting file or link to the next Shortcuts step
+
+### Usability
+- **Uploads panel** — every upload now has a row with live progress, cancel and
+  retry; the menu bar icon shows uploading / failed state and the Upload menu
+  carries the in-flight count. Modal alerts on upload failure are gone: problems
+  land in the panel and in a notification instead
+- Real byte-level **upload progress** for Imgur, S3 and custom HTTP destinations
+  (SFTP streams through curl and stays indeterminate)
+- **Single-key tool shortcuts** in the capture overlay and the editor, plus a
+  cheat sheet on `?`
+- **Redo** (`⇧⌘Z`) in both the overlay and the editor
+- `⌘C` / `⌘S` in the overlay finish straight to the clipboard or to a file,
+  overriding the configured destinations for that one capture
+- Clipboard history: configurable size, an on/off switch, and per-entry actions
+  — upload, pin to screen, OCR, save as PNG, open link, delete
+
+### Utilities
+- **QR code** — generate from text or the clipboard, scan a screen region, or
+  decode codes in every capture via the new "Scan QR / barcode" pipeline task
+
+### Internal
+- Uploaders are file-oriented (`UploadPayload` → `UploadResult`) instead of
+  image-only, so captures, recordings, clipboard contents and arbitrary files
+  share one path
+- All upload handling moved out of `CaptureCoordinator` into `UploadService`
+
+---
+
 ## [0.1.0] — 2026-06-01
 
 First public alpha release.

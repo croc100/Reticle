@@ -46,6 +46,9 @@ public enum AfterCaptureOption: String, CaseIterable, Codable, Sendable, Default
     /// Print the captured image via the system print dialog.
     case print
 
+    /// Decode any QR code or barcode visible in the capture.
+    case scanQRCode
+
     /// Pin the captured image to the screen as a floating overlay.
     case pinToScreen
 
@@ -62,6 +65,9 @@ public enum AfterCaptureOption: String, CaseIterable, Codable, Sendable, Default
 
     /// Upload image via SFTP and copy the public link to the clipboard.
     case uploadToSFTP
+
+    /// Run the uploaded URL through the configured URL shortener before copying it.
+    case shortenURL
 
     /// After any upload completes, open the returned URL in the default browser.
     case openUploadedURL
@@ -81,11 +87,13 @@ public enum AfterCaptureOption: String, CaseIterable, Codable, Sendable, Default
         case .watermark:       return "Stamp watermark"
         case .imageBorder:     return "Add border / shadow"
         case .print:           return "Print"
+        case .scanQRCode:      return "Scan QR / barcode"
         case .pinToScreen:     return "Pin to screen"
         case .uploadToImgur:   return "Upload to Imgur"
         case .uploadToS3:          return "Upload to Amazon S3"
         case .uploadCustomHTTP:    return "Upload via Custom HTTP"
         case .uploadToSFTP:        return "Upload via SFTP"
+        case .shortenURL:          return "Shorten the uploaded URL"
         case .openUploadedURL:     return "Open uploaded URL in browser"
         }
     }
@@ -103,11 +111,13 @@ public enum AfterCaptureOption: String, CaseIterable, Codable, Sendable, Default
         case .watermark:       return "Configure text, position and style in Settings → Pipeline"
         case .imageBorder:     return "Configure thickness, colour and shadow in Settings → Pipeline"
         case .print:           return "Opens the system print dialog with the captured image"
+        case .scanQRCode:      return "Reads QR codes and barcodes in the capture via Vision"
         case .pinToScreen:     return "Floating window that stays on top"
         case .uploadToImgur:   return "Requires Imgur Client ID in Settings → Pipeline"
         case .uploadToS3:       return "Requires S3 credentials in Settings → Pipeline"
         case .uploadCustomHTTP: return "Configure URL, field name, and headers in Settings → Pipeline"
         case .uploadToSFTP:     return "Configure host, username and remote path in Settings → Pipeline"
+        case .shortenURL:       return "Uses the service configured in Settings → Pipeline"
         case .openUploadedURL:  return "Automatically opens the link in your default browser"
         }
     }
@@ -117,6 +127,20 @@ public enum AfterCaptureOption: String, CaseIterable, Codable, Sendable, Default
         switch self {
         case .autoRedactPII, .watermark, .imageBorder: return true
         default: return false
+        }
+    }
+
+    /// The name workflow profiles (and App Intents) use to force this output.
+    /// `nil` for tasks that are not output destinations.
+    public var workflowDestinationName: String? {
+        switch self {
+        case .copyToClipboard:  return "clipboard"
+        case .saveToFile:       return "localFile"
+        case .uploadToImgur:    return "imgur"
+        case .uploadToS3:       return "s3"
+        case .uploadToSFTP:     return "sftp"
+        case .uploadCustomHTTP: return "customHTTP"
+        default:                return nil
         }
     }
 

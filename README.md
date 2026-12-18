@@ -92,6 +92,7 @@ Each tool is **sticky** — stays active until you switch to another.
 | Desktop notification with thumbnail | ✅ |
 | OCR — extract text via Vision framework | ✅ |
 | Pin to screen (floating image overlay) | ✅ |
+| Scan QR code / barcode in the capture | ✅ |
 | Open in viewer | ✅ |
 | Reveal in Finder | ✅ |
 | Copy file path | ✅ |
@@ -104,8 +105,26 @@ Each tool is **sticky** — stays active until you switch to another.
 | Amazon S3 / Backblaze B2 / Cloudflare R2 | ✅ |
 | SFTP | ✅ |
 | Custom HTTP uploader (JSON-defined) | ✅ |
+| **ShareX `.sxcu` custom uploader import** | ✅ |
+| URL shortener (is.gd · v.gd · TinyURL · custom) | ✅ |
 | Google Drive / Dropbox | 🔜 |
-| URL shortener | 🔜 |
+
+Any `.sxcu` file written for ShareX — your own, or one from your host's docs —
+imports unchanged in **Settings → Pipeline → Custom Destinations**, including the
+`{json:…}` / `{header:…}` / `{response}` response templates, extra form arguments,
+query parameters, headers, and the thumbnail and deletion links.
+
+### Upload anything
+
+| Feature | Status |
+|---|:---:|
+| Upload a file from disk (`Upload → Upload File…`) | ✅ |
+| Upload whatever is on the clipboard (image, file, text) | ✅ |
+| Floating drop zone — drag anything onto it to upload | ✅ |
+| Link history: copy link, open link, open deletion link | ✅ |
+| Uploads panel — progress, cancel, retry (no modal alerts) | ✅ |
+| Menu bar icon reflects upload / failure state | ✅ |
+| Link format: plain URL · HTML · Markdown · BBCode | ✅ |
 
 ### Recording
 
@@ -121,12 +140,74 @@ Each tool is **sticky** — stays active until you switch to another.
 | Tool | Status |
 |---|:---:|
 | Screen color picker (loupe + HEX copy) | ✅ |
-| Clipboard history (⌘⇧V, last 30 items) | ✅ |
+| QR code — generate from text, scan from a screen region | ✅ |
+| Shortcuts / App Intents actions (7) | ✅ |
+| System Services (upload · pin · OCR from any app) | ✅ |
+| Share sheet (AirDrop · Messages · Mail · Notes) | ✅ |
+| Searchable capture history (filename, link, destination, text) | ✅ |
+| Spotlight-indexed captures, including their OCR text | ✅ |
+| Clipboard history (⌘⇧V, configurable size) | ✅ |
+| Clipboard entry → upload · pin · OCR · save · open link | ✅ |
 | OCR result panel | ✅ |
 | Workflow profiles (hotkey → capture mode → upload) | ✅ |
 | Customizable global hotkeys | ✅ |
 | Launch at login (SMAppService) | ✅ |
 | SFTP / S3 Test Connection | ✅ |
+
+---
+
+## Shortcuts & automation
+
+Reticle ships **App Intents**, so every capture is scriptable from Shortcuts, Spotlight, Siri, the `shortcuts` CLI, Raycast, Alfred, Keyboard Maestro — anything that can run a Shortcut. This is the part ShareX cannot do on macOS.
+
+| Action | Returns |
+|---|---|
+| **Capture Screenshot** — region · window · full screen · last region | the image (PNG) |
+| **Capture and Upload** | the public link |
+| **Upload File** — hand it any file | the public link |
+| **Get Last Upload Link** | the most recent link |
+| **Scan QR Code** — pick an area, read the code | the decoded text |
+| **Start / Stop Screen Recording** | the video file |
+
+```bash
+# Capture a region, upload it, print the link
+shortcuts run "Capture and Upload"
+```
+
+Siri phrases are registered too — *"Take a screenshot with Reticle"*, *"Scan a QR code with Reticle"*.
+
+### Services menu
+
+Reticle registers three system services, so anything selected in another app can
+go through it without a window or a drag — right-click → **Services**:
+
+| Service | Works on |
+|---|---|
+| **Upload with Reticle** | files · images · text |
+| **Pin to Screen with Reticle** | files · images |
+| **Extract Text with Reticle** | files · images |
+
+> Services appear once macOS has seen the app — move it to `/Applications` and launch
+> it once. If the menu is stale, run `/System/Library/CoreServices/pbs -flush`.
+
+Captures can go the other way too: **Share…** on the capture notification, in the
+history panel and on a pinned image opens the system share sheet (AirDrop,
+Messages, Mail, Notes), sharing either the file or the uploaded link.
+
+### Spotlight
+
+Every capture is published to Spotlight, **with the text inside it**. Search `⌘Space`
+for a phrase you remember seeing in a screenshot — an error message, an order
+number, a name — and the capture comes back; opening the result opens the file.
+
+The indexed text is read from the *finished* capture, after static masks and PII
+redaction, so anything Reticle hides never reaches the index. Both the index and
+the text can be turned off in **Settings → General → Spotlight**, and turning the
+index off withdraws the captures already published.
+
+> **Building it yourself:** Shortcuts only sees these actions when the `.app` carries the
+> `Metadata.appintents` bundle, which `swift build` does not produce. Build the app with
+> `scripts/package-app.sh` (CI uses the same script) rather than assembling the bundle by hand.
 
 ---
 
@@ -168,6 +249,14 @@ ShareX is the undisputed best screenshot tool — on Windows. Reticle aims for *
 | Annotation toolbar (21 tools) | ✅ | ✅ |
 | Workflow / after-capture pipeline | ✅ | ✅ |
 | Cloud upload destinations | ✅ | ✅ |
+| `.sxcu` custom uploader files | ✅ | ✅ |
+| URL shorteners | ✅ | ✅ |
+| Upload file / clipboard / drop zone | ✅ | ✅ |
+| Upload history with deletion links | ✅ | ✅ |
+| QR code generate / scan | ✅ | ✅ |
+| Shortcuts · Spotlight · Siri automation | ✅ | — |
+| Captures searchable by the text inside them | ✅ | ❌ |
+| System Services / share sheet integration | ✅ | — |
 | Screen recording (MP4 / GIF) | ✅ | ✅ |
 
 ---
@@ -175,7 +264,7 @@ ShareX is the undisputed best screenshot tool — on Windows. Reticle aims for *
 ## Coming Soon
 
 - **Notarized DMG** — no more `xattr` bypass on first launch
-- **QR code** — generate / scan from captured image
+- **Google Drive / Dropbox** destinations
 
 ---
 
@@ -212,9 +301,12 @@ Grab the latest `Reticle-x.x.x.dmg` from [Releases](https://github.com/croc100/R
 ```bash
 git clone https://github.com/croc100/Reticle.git
 cd Reticle
-swift build -c release
+scripts/package-app.sh          # → build/Reticle.app, with Shortcuts actions
 # Or open Package.swift in Xcode → select ReticleApp scheme → Run
 ```
+
+`swift build -c release` alone produces a bare executable without the App Intents
+metadata, so the Shortcuts actions will not appear.
 
 Grant **Screen Recording** permission on first launch.  
 Grant **Accessibility** permission for scroll capture and hotkey recording.
@@ -236,11 +328,17 @@ Grant **Accessibility** permission for scroll capture and hotkey recording.
 | Key | Action |
 |---|---|
 | Drag or click window | Instant capture (ShareX-style) |
-| `⌘Z` | Undo last annotation |
+| `?` | Show the keyboard cheat sheet |
+| `V` `R` `E` `L` `A` `T` `P` `H` `B` `X` … | Switch tool without leaving the drag |
+| `⌘Z` / `⇧⌘Z` | Undo / redo |
+| `⌘C` | Finish — clipboard only |
+| `⌘S` | Finish — save to file only |
 | `Delete` / `Backspace` | Delete selected annotation |
 | `Return` / `Enter` | Finalize and capture |
 | `Escape` | Cancel |
 | `Shift` + drag | Constrain to square / 45° angle |
+
+Press `?` in the overlay for the full list — every tool has a single-key shortcut.
 
 ---
 
@@ -256,7 +354,7 @@ ReticleApp          — Menu bar app, hotkey wiring, capture coordinator
 ├── ReticleNaming   — Filename token parser (%year%, %counter%, %app%, …)
 ├── ReticleVision   — Vision framework OCR + PII detector
 ├── ReticleWorkflow — Hotkey → workflow profile binding
-├── ReticleUploaders— Upload adapters (Imgur, S3, custom HTTP, …)
+├── ReticleUploaders— Upload adapters (Imgur, S3, SFTP, ShareX .sxcu, shorteners)
 └── ReticleCore     — Shared models, protocols, Defaults keys
 ```
 

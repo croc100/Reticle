@@ -102,8 +102,11 @@ final class CustomHTTPUploaderTests: XCTestCase {
 
     func testMultipartBodyIsWellFormed() {
         let payload = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
-        let body = CustomHTTPUploader.multipartBody(
-            data: payload, field: "file", filename: "shot.png", boundary: "B123"
+        let body = MultipartBody.build(
+            boundary: "B123",
+            fields: [:],
+            file: MultipartBody.File(
+                field: "file", filename: "shot.png", contentType: "image/png", data: payload)
         )
 
         let crlf = "\r\n"
@@ -116,12 +119,32 @@ final class CustomHTTPUploaderTests: XCTestCase {
     }
 
     func testMultipartBodyCarriesTheFieldAndFilenameItWasGiven() {
-        let body = CustomHTTPUploader.multipartBody(
-            data: Data(), field: "upload", filename: "a b.png", boundary: "XYZ"
+        let body = MultipartBody.build(
+            boundary: "XYZ",
+            fields: [:],
+            file: MultipartBody.File(
+                field: "upload", filename: "a b.png", contentType: "image/png", data: Data())
         )
         let text = String(decoding: body, as: UTF8.self)
         XCTAssertTrue(text.contains("name=\"upload\""))
         XCTAssertTrue(text.contains("filename=\"a b.png\""))
         XCTAssertTrue(text.hasSuffix("--XYZ--\r\n"))
+    }
+
+    /// Text fields are written before the file so a streaming server reads the
+    /// metadata it needs before the payload arrives.
+    func testTextFieldsComeBeforeTheFilePart() {
+        let body = MultipartBody.build(
+            boundary: "B",
+            fields: ["album": "shots"],
+            file: MultipartBody.File(
+                field: "file", filename: "f.png", contentType: "image/png", data: Data("x".utf8))
+        )
+        let text = String(decoding: body, as: UTF8.self)
+        let fieldIndex = text.range(of: "name=\"album\"")?.lowerBound
+        let fileIndex  = text.range(of: "name=\"file\"")?.lowerBound
+        XCTAssertNotNil(fieldIndex)
+        XCTAssertNotNil(fileIndex)
+        if let fieldIndex, let fileIndex { XCTAssertLessThan(fieldIndex, fileIndex) }
     }
 }

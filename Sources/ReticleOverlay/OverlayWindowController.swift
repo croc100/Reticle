@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import CoreGraphics
 import ScreenCaptureKit
@@ -18,8 +19,14 @@ public final class OverlayWindowController {
     private var windows: [OverlayNSWindow] = []
     private var overlayViews: [OverlayView] = []
     private var toolbarHostingView: NSView?
+    private var helpHostingView: NSView?
     private var continuation: CheckedContinuation<OverlayResult, Never>?
     private var viewModel = OverlayViewModel()
+    private var helpObserver: AnyCancellable?
+
+    /// What the user asked for when they finished — Done runs the pipeline,
+    /// ⌘C and ⌘S short-circuit it.  Read it after ``show(backgrounds:)`` returns.
+    public private(set) var finishIntent: CaptureIntent = .pipeline
 
     public init() {}
 
@@ -74,6 +81,7 @@ public final class OverlayWindowController {
         window.isReleasedWhenClosed = false
 
         viewModel = OverlayViewModel()
+        finishIntent = .pipeline
         viewModel.onDone   = { [weak self] in self?.handleDone() }
         viewModel.onCancel = { [weak self] in self?.finish(with: .cancelled) }
 
@@ -104,6 +112,7 @@ public final class OverlayWindowController {
 
     private func present(backgrounds: [(frame: CGRect, image: CGImage)], scWindows: [SCWindow], windowPickerMode: Bool = false) {
         viewModel = OverlayViewModel()
+        finishIntent = .pipeline
         viewModel.windowPickerMode = windowPickerMode
         viewModel.onDone   = { [weak self] in self?.handleDone() }
         viewModel.onCancel = { [weak self] in self?.finish(with: .cancelled) }
@@ -161,6 +170,8 @@ public final class OverlayWindowController {
         hosting.autoresizingMask = [.minXMargin, .maxXMargin]
         toolbarHostingView = hosting
 
+        addShortcutHelp(to: window)
+
         // Dock-like spring slide-in (overshoot cubic bezier)
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.55
@@ -168,6 +179,27 @@ public final class OverlayWindowController {
             ctx.allowsImplicitAnimation = true
             hosting.animator().frame.origin.y = finalY
         }
+    }
+
+    /// The cheat sheet lives in its own hosting view so toggling it never
+    /// resizes the toolbar, which is laid out from its fitting size.
+    private func addShortcutHelp(to window: NSWindow) {
+        guard let contentView = window.contentView else { return }
+        let hosting = NSHostingView(rootView: ShortcutHelpView(vm: viewModel))
+        hosting.frame = NSRect(
+            origin: .zero,
+            size: hosting.fittingSize == .zero ? NSSize(width: 520, height: 320) : hosting.fittingSize)
+        hosting.setFrameOrigin(NSPoint(
+            x: ((contentView.bounds.width - hosting.frame.width) / 2).rounded(),
+            y: ((contentView.bounds.height - hosting.frame.height) / 2).rounded()))
+        hosting.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+        hosting.isHidden = true
+        contentView.addSubview(hosting)
+        helpHostingView = hosting
+
+        helpObserver = viewModel.$showsShortcutHelp
+            .removeDuplicates()
+            .sink { [weak hosting] showing in hosting?.isHidden = !showing }
     }
 
     // MARK: - Done
@@ -185,6 +217,8 @@ public final class OverlayWindowController {
     // MARK: - Finish
 
     private func finish(with result: OverlayResult) {
+        finishIntent = viewModel.finishIntent
+        helpObserver = nil
         // Slide toolbar out
         if let th = toolbarHostingView {
             NSAnimationContext.runAnimationGroup({ ctx in

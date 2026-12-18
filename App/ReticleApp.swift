@@ -4,8 +4,9 @@ import ReticleRecorder
 @main
 struct ReticleApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-    @StateObject private var coordinator       = CaptureCoordinator()
-    @StateObject private var recorderController = ScreenRecorderController()
+    @StateObject private var coordinator        = CaptureCoordinator.shared
+    @StateObject private var recorderController = ScreenRecorderController.shared
+    @StateObject private var uploads            = UploadActivityCenter.shared
 
     /// Holds global hotkey registrations for the app lifetime.
     private let hotkeyManager = HotkeyManager()
@@ -33,6 +34,12 @@ struct ReticleApp: App {
         _ = ClipboardHistoryManager.shared
     }
 
+    private var menuBarIcon: String {
+        if uploads.activeCount > 0 { return "arrow.up.circle" }
+        if uploads.hasFailures     { return "exclamationmark.triangle" }
+        return "camera.viewfinder"
+    }
+
     var body: some Scene {
         // MenuBarExtra keeps the app alive and puts the icon in the menu bar.
         // Without this scene a Settings-only app terminates immediately.
@@ -41,7 +48,9 @@ struct ReticleApp: App {
                 .environmentObject(coordinator)
                 .environmentObject(recorderController)
         } label: {
-            Image(systemName: "camera.viewfinder")
+            // The icon is the only always-visible surface, so it carries state:
+            // uploading, or a failure the user has not looked at yet.
+            Image(systemName: menuBarIcon)
         }
         .menuBarExtraStyle(.menu)
 

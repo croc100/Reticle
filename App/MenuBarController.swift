@@ -18,6 +18,14 @@ struct MenuBarMenuView: View {
     @Default(.fullscreenHotkeyKeyCode) var fullCode
     @Default(.fullscreenHotkeyMods)   var fullMods
     @ObservedObject private var autoCapture = AutoCaptureManager.shared
+    @Default(.dropZoneVisible) var dropZoneVisible
+    @ObservedObject private var uploads = UploadActivityCenter.shared
+
+    /// "Uploads…" gains a live count while anything is in flight.
+    private var uploadsLabel: String {
+        let active = uploads.activeCount
+        return active > 0 ? "Uploads…  (\(active) in progress)" : "Uploads…"
+    }
 
     var body: some View {
         // MARK: Screenshot section
@@ -87,6 +95,28 @@ struct MenuBarMenuView: View {
 
         Button("Open for Editing…") { coordinator.openForEditing() }
         Button("Color Picker") { ColorPickerPanel.shared.activate() }
+
+        Menu("Upload") {
+            Button("Upload File…")         { UploadService.shared.promptForFileUpload() }
+            Button("Upload from Clipboard") { UploadService.shared.uploadClipboard() }
+            Divider()
+            Button(uploadsLabel) { UploadActivityPanel.shared.toggle() }
+            if let link = uploads.latestLink {
+                Button("Copy Last Link") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(UploadService.format(link), forType: .string)
+                }
+            }
+            Divider()
+            Button(dropZoneVisible ? "Hide Drop Zone" : "Show Drop Zone") {
+                UploadDropPanel.shared.toggle()
+            }
+        }
+
+        Menu("QR Code") {
+            Button("Generate from Clipboard…") { QRCodePanel.shared.showGenerator() }
+            Button("Scan Region…")             { coordinator.scanQRCode() }
+        }
 
         Button(autoCapture.isRunning ? "Stop Auto Capture" : "Start Auto Capture") {
             autoCapture.toggle()

@@ -169,6 +169,12 @@ let package = Package(
         ),
         // SigV4 signing, object-key encoding and the dot-path response parser —
         // all pure logic, so none of this needs a bucket or a network.
+        // Tool shortcut table — hand-assigned keys, so collisions are the risk.
+        .testTarget(
+            name: "ReticleOverlayTests",
+            dependencies: ["ReticleOverlay"],
+            path: "Tests/ReticleOverlayTests"
+        ),
         .testTarget(
             name: "ReticleUploadersTests",
             dependencies: ["ReticleUploaders"],

@@ -11,7 +11,12 @@ final class ScreenRecorderController: ObservableObject {
 
     // MARK: - Published state
 
+    /// Shared instance, so App Intents drive the same recorder as the menu bar.
+    static let shared = ScreenRecorderController()
+
     @Published var isRecording = false
+    /// Most recent finished recording, for callers that need the file.
+    @Published private(set) var lastOutputURL: URL?
     @Published var elapsedSeconds = 0
 
     // MARK: - Private
@@ -88,6 +93,8 @@ final class ScreenRecorderController: ObservableObject {
     // MARK: - Private: after recording
 
     private func handleFinished(url: URL) async {
+        lastOutputURL = url
+
         // Copy URL to clipboard as plain text (like ShareX's URL copy)
         if Defaults[.recordingCopyPathToClipboard] {
             NSPasteboard.general.clearContents()

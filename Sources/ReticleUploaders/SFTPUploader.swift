@@ -46,15 +46,23 @@ public struct SFTPUploader: Uploader, Sendable {
 
     public init(config: Config) { self.config = config }
 
+    public var displayName: String { "SFTP" }
+
     // MARK: - Upload
 
-    public func upload(_ image: CGImage) async throws -> URL {
-        let filename = "reticle_\(Int(Date().timeIntervalSince1970)).png"
+    /// curl streams the file itself, so there is no byte-level progress to
+    /// report here; the UI shows an indeterminate state for SFTP.
+    public func upload(
+        _ payload: UploadPayload,
+        progress: UploadProgressHandler? = nil
+    ) async throws -> UploadResult {
+        let ext = (payload.filename as NSString).pathExtension
+        let filename = "reticle_\(Int(Date().timeIntervalSince1970)).\(ext.isEmpty ? "png" : ext.lowercased())"
 
-        // 1. Write image to a temp PNG file.
+        // 1. Write the payload to a temp file for curl to stream.
         let tmpImage = FileManager.default.temporaryDirectory
             .appendingPathComponent(filename)
-        try encodePNG(image, to: tmpImage)
+        try payload.data.write(to: tmpImage, options: .atomic)
         defer { try? FileManager.default.removeItem(at: tmpImage) }
 
         // 2. Write a temp .netrc for password auth.
@@ -86,7 +94,7 @@ public struct SFTPUploader: Uploader, Sendable {
         guard let url = URL(string: base + filename) else {
             throw SFTPError.invalidPublicURL(base + filename)
         }
-        return url
+        return UploadResult(url: url, destination: displayName)
     }
 
     /// Verifies that a directory listing of `remotePath` succeeds.
@@ -128,14 +136,6 @@ public struct SFTPUploader: Uploader, Sendable {
         }
     }
 
-    private func encodePNG(_ image: CGImage, to url: URL) throws {
-        guard let dest = CGImageDestinationCreateWithURL(
-            url as CFURL, UTType.png.identifier as CFString, 1, nil)
-        else { throw SFTPError.imageEncodingFailed }
-        CGImageDestinationAddImage(dest, image, nil)
-        guard CGImageDestinationFinalize(dest)
-        else { throw SFTPError.imageEncodingFailed }
-    }
 
     private func runProcess(_ executable: String,
                             arguments: [String]) async throws -> (output: String, errorOutput: String) {

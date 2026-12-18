@@ -22,6 +22,14 @@ public struct HistoryItem: Identifiable, Codable, Sendable {
     public var thumbnailData: Data?
     /// Optional user-provided title / label.
     public var title: String
+    /// Public link returned by the upload destination, if the capture was uploaded.
+    public var uploadURL: String?
+    /// Link that deletes the upload again, when the destination returns one.
+    public var deletionURL: String?
+    /// Name of the destination the capture was uploaded to.
+    public var destination: String?
+    /// Text recognised in the capture, for in-app and Spotlight search.
+    public var searchText: String?
 
     public init(
         id: UUID = UUID(),
@@ -32,7 +40,11 @@ public struct HistoryItem: Identifiable, Codable, Sendable {
         widthPx: Int,
         heightPx: Int,
         thumbnailData: Data? = nil,
-        title: String = ""
+        title: String = "",
+        uploadURL: String? = nil,
+        deletionURL: String? = nil,
+        destination: String? = nil,
+        searchText: String? = nil
     ) {
         self.id            = id
         self.capturedAt    = capturedAt
@@ -43,6 +55,10 @@ public struct HistoryItem: Identifiable, Codable, Sendable {
         self.heightPx      = heightPx
         self.thumbnailData = thumbnailData
         self.title         = title
+        self.uploadURL     = uploadURL
+        self.deletionURL   = deletionURL
+        self.destination   = destination
+        self.searchText    = searchText
     }
 }
 
