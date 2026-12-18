@@ -4,6 +4,40 @@ All notable changes to Reticle are documented here.
 
 ---
 
+## [0.5.1] — 2026-12-19
+
+A fix release.  No new features.
+
+### Fixed — redacted captures were only redacted on disk
+
+Everything that consumed a capture *outside* the after-capture pipeline received
+the raw frame instead of the processed one: the file written to disk and the
+clipboard were correct, so the problem was invisible in normal use.
+
+Affected, with a static mask or **Auto-redact PII** enabled:
+
+- Imgur, S3, custom HTTP and SFTP uploads published the **unredacted original**
+- The OCR panel read text out of the unredacted image — including the text that
+  had just been redacted
+- The capture-history thumbnail, written to disk, kept the unredacted original
+- The notification thumbnail and **Pin to Screen** showed the unredacted original
+
+A border or watermark was dropped from the same consumers, so uploads carried no
+watermark even when one was configured.
+
+Captures are now taken from the pipeline's own result, so every consumer sees the
+same processed image.
+
+### Fixed — a failed mask no longer falls back to the raw frame
+
+If mask rendering failed, Reticle silently saved and uploaded exactly the pixels
+the mask existed to cover.  The failure is now reported instead.
+
+### Security
+
+- Sparkle updated to 2.9.5, picking up the fix for a binary-diff symlink
+  overwrite that bypassed the delta archive path protection
+
 ## [0.1.0] — 2026-06-01
 
 First public alpha release.
