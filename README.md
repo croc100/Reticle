@@ -142,7 +142,8 @@ query parameters, headers, and the thumbnail and deletion links.
 | Screen color picker (loupe + HEX copy) | ✅ |
 | QR code — generate from text, scan from a screen region | ✅ |
 | Shortcuts / App Intents actions (7) | ✅ |
-| Searchable capture history (filename, link, destination) | ✅ |
+| Searchable capture history (filename, link, destination, text) | ✅ |
+| Spotlight-indexed captures, including their OCR text | ✅ |
 | Clipboard history (⌘⇧V, configurable size) | ✅ |
 | Clipboard entry → upload · pin · OCR · save · open link | ✅ |
 | OCR result panel | ✅ |
@@ -172,6 +173,17 @@ shortcuts run "Capture and Upload"
 ```
 
 Siri phrases are registered too — *"Take a screenshot with Reticle"*, *"Scan a QR code with Reticle"*.
+
+### Spotlight
+
+Every capture is published to Spotlight, **with the text inside it**. Search `⌘Space`
+for a phrase you remember seeing in a screenshot — an error message, an order
+number, a name — and the capture comes back; opening the result opens the file.
+
+The indexed text is read from the *finished* capture, after static masks and PII
+redaction, so anything Reticle hides never reaches the index. Both the index and
+the text can be turned off in **Settings → General → Spotlight**, and turning the
+index off withdraws the captures already published.
 
 > **Building it yourself:** Shortcuts only sees these actions when the `.app` carries the
 > `Metadata.appintents` bundle, which `swift build` does not produce. Build the app with
@@ -223,6 +235,7 @@ ShareX is the undisputed best screenshot tool — on Windows. Reticle aims for *
 | Upload history with deletion links | ✅ | ✅ |
 | QR code generate / scan | ✅ | ✅ |
 | Shortcuts · Spotlight · Siri automation | ✅ | — |
+| Captures searchable by the text inside them | ✅ | ❌ |
 | Screen recording (MP4 / GIF) | ✅ | ✅ |
 
 ---

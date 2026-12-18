@@ -1,6 +1,7 @@
 import AppKit
-import Sparkle
+import CoreSpotlight
 import ReticleCapture
+import Sparkle
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -15,6 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Bring the drop zone back if it was left open.
         UploadDropPanel.shared.restoreIfNeeded()
 
+        // Republish the capture history to Spotlight — the system drops an
+        // app's index on reinstall and after some OS updates.
+        CaptureHistoryManager.shared.reindexSpotlight()
+
         // 첫 실행이면 온보딩, 아니면 권한 체크
         if !UserDefaults.standard.bool(forKey: "onboardingCompleted") {
             OnboardingWindowController.shared.showIfNeeded()
@@ -25,6 +30,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    // MARK: - Spotlight
+
+    /// Opening a Reticle capture from a Spotlight result.
+    ///
+    /// The capture's file is the thing the user wants, so it opens in their
+    /// viewer; when the capture was never saved the history panel is the only
+    /// place it still exists.
+    func application(
+        _ application: NSApplication,
+        continue userActivity: NSUserActivity,
+        restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void
+    ) -> Bool {
+        guard userActivity.activityType == CSSearchableItemActionType,
+              let identifier = userActivity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+              let id = UUID(uuidString: identifier)
+        else { return false }
+
+        if let url = CaptureHistoryManager.shared.item(id: id)?.fileURL,
+           FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.open(url)
+        } else {
+            CaptureHistoryPanel.shared.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        return true
     }
 
     // MARK: - Private

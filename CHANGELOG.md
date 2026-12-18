@@ -20,6 +20,18 @@ All notable changes to Reticle are documented here.
 - Capture history records the uploaded link, destination and deletion link, with
   search and copy / open / re-upload actions
 
+### Search
+- **Spotlight indexing** — captures are published to the system index with their
+  thumbnail, dimensions, upload link and the **text read out of the image**, so a
+  phrase remembered from a screenshot finds it from `⌘Space`. Opening a result
+  opens the capture; when it was never saved, the history panel opens instead
+- The text is read from the finished capture, after static masks and PII
+  redaction, so redacted content is never indexed
+- One OCR pass now serves the result panel and the index together
+- In-app history search covers the recognised text as well
+- Both switches live in Settings → General → Spotlight; turning indexing off
+  withdraws everything already published
+
 ### Automation (macOS-only leverage)
 - **Shortcuts actions via App Intents** — Capture Screenshot, Capture and Upload,
   Upload File, Get Last Upload Link, Scan QR Code, Start / Stop Screen Recording.

@@ -43,6 +43,7 @@ private struct HistoryView: View {
                 item.filePath ?? "",
                 item.uploadURL ?? "",
                 item.destination ?? "",
+                item.searchText ?? "",
             ].joined(separator: " ").lowercased()
             return haystack.contains(needle)
         }

@@ -134,6 +134,15 @@ public extension Defaults.Keys {
     /// Where the short link sits in the reply, e.g. `{json:shorturl}`. Empty = whole body.
     static let customShortenerResponseTemplate = Key<String>("customShortenerResponseTemplate", default: "")
 
+    // MARK: Spotlight
+
+    /// Publish captures to Spotlight so they are searchable from anywhere.
+    static let spotlightIndexingEnabled = Key<Bool>("spotlightIndexingEnabled", default: true)
+
+    /// Read the text in each capture and index it, so "that error message from
+    /// last year" is findable.  Reads the final, redacted image — never the raw frame.
+    static let spotlightIndexOCRText = Key<Bool>("spotlightIndexOCRText", default: true)
+
     // MARK: Clipboard History
 
     /// How many clipboard entries to keep (10–200).

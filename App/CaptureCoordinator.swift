@@ -476,14 +476,24 @@ final class CaptureCoordinator: ObservableObject {
                 }
             }
 
-            if optSet.contains(.ocr) {
+            // One OCR pass serves both the result panel and the Spotlight index,
+            // so turning both on does not read the image twice.
+            let showsOCRPanel = optSet.contains(.ocr)
+            let indexesText = Defaults[.spotlightIndexingEnabled] && Defaults[.spotlightIndexOCRText]
+            if showsOCRPanel || indexesText {
+                let historyID = histItem.id
                 Task {
                     let langs = Defaults[.ocrLanguages]
                     do {
                         let text = try await OCRProcessor(languages: langs).recognizeText(in: finalImage)
-                        OCRResultPanel.shared.show(text: text)
+                        if showsOCRPanel { OCRResultPanel.shared.show(text: text) }
+                        if indexesText {
+                            CaptureHistoryManager.shared.attachText(id: historyID, text: text)
+                        }
                     } catch {
-                        OCRResultPanel.shared.show(text: "OCR failed: \(error.localizedDescription)")
+                        if showsOCRPanel {
+                            OCRResultPanel.shared.show(text: "OCR failed: \(error.localizedDescription)")
+                        }
                     }
                 }
             }

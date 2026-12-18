@@ -28,6 +28,8 @@ public struct HistoryItem: Identifiable, Codable, Sendable {
     public var deletionURL: String?
     /// Name of the destination the capture was uploaded to.
     public var destination: String?
+    /// Text recognised in the capture, for in-app and Spotlight search.
+    public var searchText: String?
 
     public init(
         id: UUID = UUID(),
@@ -41,7 +43,8 @@ public struct HistoryItem: Identifiable, Codable, Sendable {
         title: String = "",
         uploadURL: String? = nil,
         deletionURL: String? = nil,
-        destination: String? = nil
+        destination: String? = nil,
+        searchText: String? = nil
     ) {
         self.id            = id
         self.capturedAt    = capturedAt
@@ -55,6 +58,7 @@ public struct HistoryItem: Identifiable, Codable, Sendable {
         self.uploadURL     = uploadURL
         self.deletionURL   = deletionURL
         self.destination   = destination
+        self.searchText    = searchText
     }
 }
 

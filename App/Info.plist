@@ -42,5 +42,9 @@
     <string>Reticle needs Screen Recording access to capture your screen.</string>
     <key>NSAccessibilityUsageDescription</key>
     <string>Reticle needs Accessibility access for scroll capture and global hotkey recording.</string>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>com.apple.corespotlightitem</string>
+	</array>
 </dict>
 </plist>

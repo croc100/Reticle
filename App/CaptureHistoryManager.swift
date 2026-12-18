@@ -30,8 +30,14 @@ final class CaptureHistoryManager: ObservableObject {
 
     func add(_ item: HistoryItem) {
         items.insert(item, at: 0)
-        if items.count > maxItems { items = Array(items.prefix(maxItems)) }
+        var dropped: [UUID] = []
+        if items.count > maxItems {
+            dropped = items.dropFirst(maxItems).map(\.id)
+            items = Array(items.prefix(maxItems))
+        }
         save()
+        SpotlightIndexer.index(item)
+        SpotlightIndexer.remove(ids: dropped)
     }
 
     /// Stamps the link an upload returned onto an existing entry.
@@ -41,17 +47,38 @@ final class CaptureHistoryManager: ObservableObject {
         items[index].deletionURL = deletionURL?.absoluteString
         items[index].destination = destination.isEmpty ? nil : destination
         save()
+        SpotlightIndexer.index(items[index])
+    }
+
+    /// Stores text read out of the capture, for in-app and Spotlight search.
+    func attachText(id: UUID, text: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        items[index].searchText = trimmed
+        save()
+        SpotlightIndexer.index(items[index])
     }
 
     func remove(id: UUID) {
         items.removeAll { $0.id == id }
         save()
+        SpotlightIndexer.remove(ids: [id])
     }
 
     func clear() {
         items.removeAll()
         save()
+        SpotlightIndexer.removeAll()
     }
+
+    /// Republishes everything — after the Spotlight preference changes, and on
+    /// launch, so an index the system dropped comes back.
+    func reindexSpotlight() {
+        SpotlightIndexer.applyPreference(items: items)
+    }
+
+    func item(id: UUID) -> HistoryItem? { items.first { $0.id == id } }
 
     // MARK: - Persistence
 

@@ -34,6 +34,8 @@ struct SettingsView: View {
 // MARK: - General Tab
 
 private struct GeneralTab: View {
+    @Default(.spotlightIndexingEnabled) var spotlightIndexingEnabled
+    @Default(.spotlightIndexOCRText)    var spotlightIndexOCRText
     @Default(.clipboardHistoryEnabled) var clipboardHistoryEnabled
     @Default(.clipboardHistoryLimit)   var clipboardHistoryLimit
     @Default(.captureSoundEnabled)  var soundEnabled
@@ -74,6 +76,25 @@ private struct GeneralTab: View {
                     .onChange(of: soundName) { new in
                         NSSound(named: new.isEmpty ? "Grab" : new)?.play()
                     }
+                }
+            }
+
+            Section("Spotlight") {
+                Toggle("Make captures searchable in Spotlight", isOn: $spotlightIndexingEnabled)
+                    .onChange(of: spotlightIndexingEnabled) { _ in
+                        CaptureHistoryManager.shared.reindexSpotlight()
+                    }
+                Toggle("Index the text inside captures", isOn: $spotlightIndexOCRText)
+                    .disabled(!spotlightIndexingEnabled)
+                Text("Text is read from the finished capture — after static masks and PII "
+                     + "redaction — so anything Reticle hides is never indexed. Turning Spotlight "
+                     + "off withdraws the captures already published.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Button("Rebuild Index") { CaptureHistoryManager.shared.reindexSpotlight() }
+                        .controlSize(.small)
+                        .disabled(!spotlightIndexingEnabled)
+                    Spacer()
                 }
             }
 
