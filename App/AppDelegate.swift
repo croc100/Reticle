@@ -1,6 +1,7 @@
 import AppKit
 import CoreSpotlight
 import ReticleCapture
+import ReticleCore
 import Sparkle
 
 @MainActor
@@ -22,6 +23,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Republish the capture history to Spotlight — the system drops an
         // app's index on reinstall and after some OS updates.
         CaptureHistoryManager.shared.reindexSpotlight()
+
+        // 이전 버전이 UserDefaults(평문)에 저장한 S3 시크릿·SFTP 비밀번호를 키체인으로 옮김
+        Secrets.migrateFromUserDefaults()
 
         // 첫 실행이면 온보딩, 아니면 권한 체크
         if !UserDefaults.standard.bool(forKey: "onboardingCompleted") {

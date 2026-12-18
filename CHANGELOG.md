@@ -96,6 +96,11 @@ All notable changes to Reticle are documented here.
 - A missing Screen Recording permission now shows what to turn on and offers to relaunch,
   instead of a generic "Capture failed".
 
+### Security
+
+- The S3 secret access key and the SFTP password are now stored in the login keychain instead of plaintext preferences. Existing values are moved on first launch and removed from preferences.
+- Clipboard history no longer records items that password managers mark as concealed or transient (nspasteboard.org markers, including 1Password's).
+
 ---
 
 ## [0.1.0] — 2026-06-01

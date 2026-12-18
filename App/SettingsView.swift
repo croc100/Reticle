@@ -304,7 +304,8 @@ private struct PipelineTab: View {
     @Default(.s3Bucket)            var s3Bucket
     @Default(.s3Region)            var s3Region
     @Default(.s3AccessKeyID)       var s3AccessKeyID
-    @Default(.s3SecretAccessKey)   var s3SecretAccessKey
+    // Credentials are loaded from the keychain in onAppear, never from UserDefaults.
+    @State private var s3SecretAccessKey = ""
     @Default(.s3KeyPrefix)         var s3KeyPrefix
     @Default(.s3PublicURLTemplate) var s3PublicURLTemplate
     @Default(.s3PathStyle)         var s3PathStyle
@@ -330,7 +331,8 @@ private struct PipelineTab: View {
     @Default(.sftpHost)               var sftpHost
     @Default(.sftpPort)               var sftpPort
     @Default(.sftpUsername)           var sftpUsername
-    @Default(.sftpPassword)           var sftpPassword
+    @State private var sftpPassword = ""
+    @State private var keychainError: String?
     @Default(.sftpPrivateKeyPath)     var sftpPrivateKeyPath
     @Default(.sftpRemotePath)         var sftpRemotePath
     @Default(.sftpPublicURL)          var sftpPublicURL
@@ -424,6 +426,7 @@ private struct PipelineTab: View {
                     LabeledContent("Password") {
                         SecureField("Leave blank for key auth", text: $sftpPassword)
                             .textFieldStyle(.roundedBorder)
+                            .onChange(of: sftpPassword) { saveSecret($0, for: .sftpPassword) }
                     }
                     LabeledContent("Private key") {
                         HStack {
@@ -469,8 +472,11 @@ private struct PipelineTab: View {
                         .disabled(sftpHost.isEmpty || sftpUsername.isEmpty || sftpTestState == .testing)
                         ConnectionTestBadge(state: sftpTestState)
                     }
-                    Text("Uploads via curl (requires the server's host key to be in ~/.ssh/known_hosts). Password or private key must be set.")
+                    Text("Uploads via curl (requires the server's host key to be in ~/.ssh/known_hosts). Password or private key must be set. The password is stored in your login keychain.")
                         .font(.caption).foregroundStyle(.secondary)
+                    if let keychainError {
+                        Text(keychainError).font(.caption).foregroundStyle(.red)
+                    }
                 } header: { Text("SFTP Settings") }
             }
 
@@ -492,6 +498,7 @@ private struct PipelineTab: View {
                     LabeledContent("Secret Access Key") {
                         SecureField("••••••••", text: $s3SecretAccessKey)
                             .textFieldStyle(.roundedBorder)
+                            .onChange(of: s3SecretAccessKey) { saveSecret($0, for: .s3SecretAccessKey) }
                     }
                     LabeledContent("Key Prefix") {
                         TextField("screenshots/  (optional)", text: $s3KeyPrefix)
@@ -522,8 +529,11 @@ private struct PipelineTab: View {
                         .disabled(s3Bucket.isEmpty || s3AccessKeyID.isEmpty || s3TestState == .testing)
                         ConnectionTestBadge(state: s3TestState)
                     }
-                    Text("Needs s3:PutObject permission. Leave Public URL blank to use the default S3 HTTPS URL.")
+                    Text("Needs s3:PutObject permission. Leave Public URL blank to use the default S3 HTTPS URL. The secret key is stored in your login keychain.")
                         .font(.caption).foregroundStyle(.secondary)
+                    if let keychainError {
+                        Text(keychainError).font(.caption).foregroundStyle(.red)
+                    }
                 } header: { Text("Amazon S3 Settings") }
             }
 
@@ -711,6 +721,19 @@ private struct PipelineTab: View {
         }
         .formStyle(.grouped)
         .padding()
+        .onAppear {
+            s3SecretAccessKey = Secrets.get(.s3SecretAccessKey)
+            sftpPassword = Secrets.get(.sftpPassword)
+        }
+    }
+
+    private func saveSecret(_ value: String, for key: SecretKey) {
+        do {
+            try Secrets.set(value, for: key)
+            keychainError = nil
+        } catch {
+            keychainError = error.localizedDescription
+        }
     }
 }
 
