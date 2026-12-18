@@ -42,6 +42,7 @@ final class CaptureCoordinator: ObservableObject {
     func captureDisplay(displayID: CGDirectDisplayID) { Task { await runDisplayCapture(displayID: displayID) } }
     func openForEditing()                             { Task { await runEditorMode()                        } }
     func runWorkflow(profileID: UUID)                 { Task { await runWorkflowProfile(id: profileID)      } }
+    func scanQRCode()                                 { Task { await runQRScan()                            } }
 
     // MARK: - Overlay flow
 
@@ -66,6 +67,29 @@ final class CaptureCoordinator: ObservableObject {
 
             await finalize(image: image, sourceRect: sourceRect, scaleFactor: scale, profileDestinations: profileDestinations)
 
+        } catch { showError(error) }
+    }
+
+    // MARK: - QR / barcode scan
+
+    /// Picks a region the way a capture does, then decodes it instead of
+    /// running the output pipeline — nothing is saved or uploaded.
+    private func runQRScan() async {
+        do {
+            let (displays, scWindows) = try await provider.fetchContent()
+            guard !displays.isEmpty else { return }
+
+            var backgrounds: [(frame: CGRect, image: CGImage)] = []
+            for display in displays {
+                let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
+                backgrounds.append((frame: display.frame, image: shot.image))
+            }
+
+            let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
+            guard case .captured(let image, _, _) = result else { return }
+
+            let codes = try await QRCodeTool.decode(image)
+            QRCodePanel.shared.show(decoded: codes)
         } catch { showError(error) }
     }
 
@@ -341,102 +365,20 @@ final class CaptureCoordinator: ObservableObject {
                 PinToScreenPanel.pin(image: finalImage)
             }
 
-            // Upload tasks — all share the same completion handler.
-            let openAfterUpload = optSet.contains(.openUploadedURL)
+            // Uploads — one service, one completion path, for every destination.
+            UploadService.shared.uploadImage(
+                finalImage,
+                filename: ctx.outputURLs.first?.lastPathComponent ?? "screenshot.png",
+                options: optSet,
+                historyID: histItem.id)
 
-            // Imgur upload
-            if optSet.contains(.uploadToImgur) {
-                let clientID = Defaults[.imgurClientID]
-                if clientID.isEmpty {
-                    showError(NSError(domain: "Reticle", code: 0,
-                                     userInfo: [NSLocalizedDescriptionKey: "Imgur Client ID not configured. Add it in Settings → Pipeline."]))
-                } else {
-                    Task {
-                        do {
-                            let url = try await ImgurUploader(clientID: clientID).upload(finalImage)
-                            handleUploadedURL(url, openInBrowser: openAfterUpload)
-                        } catch { await MainActor.run { self.showError(error) } }
-                    }
-                }
-            }
-
-            if optSet.contains(.uploadToS3) {
-                let bucket = Defaults[.s3Bucket]
-                let keyID  = Defaults[.s3AccessKeyID]
-                let secret = Defaults[.s3SecretAccessKey]
-                if bucket.isEmpty || keyID.isEmpty || secret.isEmpty {
-                    showError(NSError(domain: "Reticle", code: 0,
-                                     userInfo: [NSLocalizedDescriptionKey:
-                                        "S3 not configured. Fill in bucket, access key, and secret in Settings → Pipeline."]))
-                } else {
-                    let s3Config = S3Uploader.Config(
-                        bucket: bucket,
-                        region: Defaults[.s3Region].isEmpty ? "us-east-1" : Defaults[.s3Region],
-                        accessKeyID: keyID,
-                        secretAccessKey: secret,
-                        keyPrefix: Defaults[.s3KeyPrefix],
-                        publicURLTemplate: Defaults[.s3PublicURLTemplate],
-                        pathStyle: Defaults[.s3PathStyle]
-                    )
-                    Task {
-                        do {
-                            let url = try await S3Uploader(config: s3Config).upload(finalImage)
-                            handleUploadedURL(url, openInBrowser: openAfterUpload)
-                        } catch { await MainActor.run { self.showError(error) } }
-                    }
-                }
-            }
-
-            if optSet.contains(.uploadCustomHTTP) {
-                let endpointURL = Defaults[.customHTTPURL]
-                if endpointURL.isEmpty {
-                    showError(NSError(domain: "Reticle", code: 0,
-                                     userInfo: [NSLocalizedDescriptionKey:
-                                        "Custom HTTP URL not configured. Add it in Settings → Pipeline."]))
-                } else {
-                    let headersRaw = Defaults[.customHTTPHeadersRaw]
-                    var headers: [String: String] = [:]
-                    for line in headersRaw.components(separatedBy: "\n") {
-                        let parts = line.components(separatedBy: ":").map { $0.trimmingCharacters(in: .whitespaces) }
-                        if parts.count >= 2 { headers[parts[0]] = parts[1...].joined(separator: ":") }
-                    }
-                    let httpConfig = CustomHTTPUploader.Config(
-                        method: Defaults[.customHTTPMethod],
-                        url: endpointURL,
-                        fileFormField: Defaults[.customHTTPFileField],
-                        responseURLPath: Defaults[.customHTTPResponsePath],
-                        headers: headers
-                    )
-                    Task {
-                        do {
-                            let url = try await CustomHTTPUploader(config: httpConfig).upload(finalImage)
-                            handleUploadedURL(url, openInBrowser: openAfterUpload)
-                        } catch { await MainActor.run { self.showError(error) } }
-                    }
-                }
-            }
-
-            if optSet.contains(.uploadToSFTP) {
-                let host = Defaults[.sftpHost]
-                if host.isEmpty {
-                    showError(NSError(domain: "Reticle", code: 0,
-                                     userInfo: [NSLocalizedDescriptionKey:
-                                        "SFTP host not configured. Add it in Settings → Pipeline."]))
-                } else {
-                    let sftpConfig = SFTPUploader.Config(
-                        host: host,
-                        port: Defaults[.sftpPort],
-                        username: Defaults[.sftpUsername],
-                        password: Defaults[.sftpPassword],
-                        privateKeyPath: Defaults[.sftpPrivateKeyPath],
-                        remotePath: Defaults[.sftpRemotePath],
-                        publicBaseURL: Defaults[.sftpPublicURL]
-                    )
-                    Task {
-                        do {
-                            let url = try await SFTPUploader(config: sftpConfig).upload(finalImage)
-                            handleUploadedURL(url, openInBrowser: openAfterUpload)
-                        } catch { await MainActor.run { self.showError(error) } }
+            if optSet.contains(.scanQRCode) {
+                Task {
+                    do {
+                        let codes = try await QRCodeTool.decode(finalImage)
+                        QRCodePanel.shared.show(decoded: codes)
+                    } catch {
+                        await MainActor.run { self.showError(error) }
                     }
                 }
             }
@@ -454,24 +396,6 @@ final class CaptureCoordinator: ObservableObject {
             }
 
         } catch { showError(error) }
-    }
-
-    // MARK: - Upload completion
-
-    /// Copies the formatted URL to the clipboard and optionally opens it in the default browser.
-    @MainActor
-    private func handleUploadedURL(_ url: URL, openInBrowser: Bool) {
-        let raw = url.absoluteString
-        let text: String
-        switch Defaults[.uploadLinkFormat] {
-        case "html":     text = "<img src=\"\(raw)\" alt=\"Screenshot\">"
-        case "markdown": text = "![Screenshot](\(raw))"
-        case "bbcode":   text = "[img]\(raw)[/img]"
-        default:         text = raw   // "url" = plain URL
-        }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        if openInBrowser { NSWorkspace.shared.open(url) }
     }
 
     // MARK: - Delay

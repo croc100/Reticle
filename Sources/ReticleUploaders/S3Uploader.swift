@@ -1,6 +1,4 @@
-import CoreGraphics
 import Foundation
-import ImageIO
 
 /// Uploads a CGImage directly to an AWS S3 bucket using a PUT request
 /// signed with AWS Signature Version 4.  No third-party SDK required.
@@ -56,16 +54,14 @@ public struct S3Uploader: Uploader, Sendable {
         self.config = config
     }
 
+    public var displayName: String { "Amazon S3" }
+
     // MARK: - Uploader
 
-    public func upload(_ image: CGImage) async throws -> URL {
-        guard let pngData = pngData(from: image) else {
-            throw UploadError.encodingFailed
-        }
-
-        let key = config.keyPrefix + objectFilename()
+    public func upload(_ payload: UploadPayload) async throws -> UploadResult {
+        let key = config.keyPrefix + objectFilename(extension: (payload.filename as NSString).pathExtension)
         let request = try signedRequest(
-            method: "PUT", key: key, body: pngData, contentType: "image/png", now: Date()
+            method: "PUT", key: key, body: payload.data, contentType: payload.contentType, now: Date()
         )
 
         let http = try await send(request)
@@ -73,7 +69,7 @@ public struct S3Uploader: Uploader, Sendable {
             throw UploadError.serverError(statusCode: http.statusCode, body: "S3 PUT failed")
         }
 
-        return try publicURL(for: key)
+        return UploadResult(url: try publicURL(for: key), destination: displayName)
     }
 
     /// Sends a signed HEAD request to the bucket to verify credentials and connectivity.
@@ -205,23 +201,12 @@ public struct S3Uploader: Uploader, Sendable {
 
     /// A date-sortable object name.  Pinned to POSIX so a non-Gregorian system
     /// calendar cannot put a different year in the filename.
-    private func objectFilename() -> String {
+    private func objectFilename(extension ext: String) -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        return "\(formatter.string(from: Date()))-\(UUID().uuidString.prefix(8)).png"
-    }
-
-    // MARK: - Image encoding
-
-    private func pngData(from image: CGImage) -> Data? {
-        let mutable = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(mutable, "public.png" as CFString, 1, nil) else {
-            return nil
-        }
-        CGImageDestinationAddImage(dest, image, nil)
-        guard CGImageDestinationFinalize(dest) else { return nil }
-        return mutable as Data
+        let suffix = ext.isEmpty ? "png" : ext.lowercased()
+        return "\(formatter.string(from: Date()))-\(UUID().uuidString.prefix(8)).\(suffix)"
     }
 }

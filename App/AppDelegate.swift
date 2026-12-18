@@ -12,6 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Dock 아이콘 숨김 — 메뉴바 전용 앱
         NSApp.setActivationPolicy(.accessory)
 
+        // Bring the drop zone back if it was left open.
+        UploadDropPanel.shared.restoreIfNeeded()
+
         // 첫 실행이면 온보딩, 아니면 권한 체크
         if !UserDefaults.standard.bool(forKey: "onboardingCompleted") {
             OnboardingWindowController.shared.showIfNeeded()

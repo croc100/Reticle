@@ -18,6 +18,7 @@ struct MenuBarMenuView: View {
     @Default(.fullscreenHotkeyKeyCode) var fullCode
     @Default(.fullscreenHotkeyMods)   var fullMods
     @ObservedObject private var autoCapture = AutoCaptureManager.shared
+    @Default(.dropZoneVisible) var dropZoneVisible
 
     var body: some View {
         // MARK: Screenshot section
@@ -87,6 +88,20 @@ struct MenuBarMenuView: View {
 
         Button("Open for Editing…") { coordinator.openForEditing() }
         Button("Color Picker") { ColorPickerPanel.shared.activate() }
+
+        Menu("Upload") {
+            Button("Upload File…")         { UploadService.shared.promptForFileUpload() }
+            Button("Upload from Clipboard") { UploadService.shared.uploadClipboard() }
+            Divider()
+            Button(dropZoneVisible ? "Hide Drop Zone" : "Show Drop Zone") {
+                UploadDropPanel.shared.toggle()
+            }
+        }
+
+        Menu("QR Code") {
+            Button("Generate from Clipboard…") { QRCodePanel.shared.showGenerator() }
+            Button("Scan Region…")             { coordinator.scanQRCode() }
+        }
 
         Button(autoCapture.isRunning ? "Stop Auto Capture" : "Start Auto Capture") {
             autoCapture.toggle()

@@ -4,6 +4,34 @@ All notable changes to Reticle are documented here.
 
 ---
 
+## [Unreleased]
+
+### Uploads — ShareX parity
+- **ShareX `.sxcu` custom uploader import** — destinations written for ShareX work
+  unchanged, including `{json:…}` / `{header:…}` / `{response}` response templates,
+  the legacy `$json:…$` syntax, extra form arguments, query parameters, headers,
+  and multipart / binary / form-urlencoded / bodyless request bodies
+- Several named custom destinations, selectable in Settings → Pipeline
+- Thumbnail and **deletion links** are captured from the response
+- **URL shorteners** — is.gd, v.gd, TinyURL, or any custom HTTP shortener, as an
+  after-upload step; a failed shortener never loses the working link
+- **Upload anything** — `Upload File…`, `Upload from Clipboard` (image, file or
+  text), and a floating **drop zone** that uploads whatever is dropped on it
+- Capture history records the uploaded link, destination and deletion link, with
+  search and copy / open / re-upload actions
+
+### Utilities
+- **QR code** — generate from text or the clipboard, scan a screen region, or
+  decode codes in every capture via the new "Scan QR / barcode" pipeline task
+
+### Internal
+- Uploaders are file-oriented (`UploadPayload` → `UploadResult`) instead of
+  image-only, so captures, recordings, clipboard contents and arbitrary files
+  share one path
+- All upload handling moved out of `CaptureCoordinator` into `UploadService`
+
+---
+
 ## [0.1.0] — 2026-06-01
 
 First public alpha release.

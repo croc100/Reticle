@@ -116,6 +116,29 @@ public extension Defaults.Keys {
     /// Newline-separated "Key: Value" pairs.
     static let customHTTPHeadersRaw      = Key<String>("customHTTPHeadersRaw",      default: "")
 
+    // MARK: Custom Uploaders (ShareX .sxcu)
+
+    /// Named custom upload destinations, imported from `.sxcu` files or typed in.
+    static let customUploaders = Key<[StoredCustomUploader]>("customUploaders", default: [])
+
+    /// `id` of the custom uploader the Custom HTTP destination should use.
+    /// Empty string = use the manual Custom HTTP fields above.
+    static let activeCustomUploaderID = Key<String>("activeCustomUploaderID", default: "")
+
+    // MARK: URL Shortener
+
+    /// Raw value of `ShortenerService`: "none", "isgd", "vgd", "tinyURL", "custom".
+    static let urlShortenerService = Key<String>("urlShortenerService", default: "none")
+    /// Request URL for the custom shortener, with `{url}` for the long link.
+    static let customShortenerURLTemplate = Key<String>("customShortenerURLTemplate", default: "")
+    /// Where the short link sits in the reply, e.g. `{json:shorturl}`. Empty = whole body.
+    static let customShortenerResponseTemplate = Key<String>("customShortenerResponseTemplate", default: "")
+
+    // MARK: Drop Zone
+
+    /// Show the floating drop target that uploads anything dropped on it.
+    static let dropZoneVisible = Key<Bool>("dropZoneVisible", default: false)
+
     // MARK: Watermark
 
     /// Text template for the watermark (supports NameParser tokens such as %year%, %app%, etc.).
@@ -224,6 +247,26 @@ public enum AutoCaptureMode: String, CaseIterable, Codable, Sendable, Defaults.S
         case .fullScreen:   return "Full Screen (All Displays)"
         case .lastRegion:   return "Last Region"
         }
+    }
+}
+
+// MARK: - Stored Custom Uploader
+
+/// A named custom upload destination.
+///
+/// The `.sxcu` text is kept verbatim rather than exploded into fields, so an
+/// imported ShareX config round-trips exactly and a future parser improvement
+/// applies to configs that are already imported.
+public struct StoredCustomUploader: Identifiable, Codable, Sendable, Defaults.Serializable {
+    public let id: UUID
+    public var name: String
+    /// Raw ShareX custom-uploader JSON.
+    public var json: String
+
+    public init(id: UUID = UUID(), name: String, json: String) {
+        self.id = id
+        self.name = name
+        self.json = json
     }
 }
 

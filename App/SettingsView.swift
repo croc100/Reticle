@@ -2,6 +2,7 @@ import SwiftUI
 import Defaults
 import HotKey
 import ServiceManagement
+import UniformTypeIdentifiers
 import ReticleCore
 import ReticleVision
 import ReticleUploaders
@@ -240,10 +241,11 @@ private struct PipelineTab: View {
 
     private let outputTasks: [AfterCaptureOption]    = [.copyToClipboard, .saveToFile,
                                                         .uploadToImgur, .uploadToS3, .uploadToSFTP,
-                                                        .uploadCustomHTTP, .openUploadedURL]
+                                                        .uploadCustomHTTP, .shortenURL, .openUploadedURL]
     private let postSaveTasks: [AfterCaptureOption]  = [.revealInFinder, .copyFilePath, .openInViewer]
     private let notifyTasks: [AfterCaptureOption]    = [.showNotification]
-    private let imageTasks: [AfterCaptureOption]     = [.ocr, .autoRedactPII, .watermark, .imageBorder, .print, .pinToScreen]
+    private let imageTasks: [AfterCaptureOption]     = [.ocr, .scanQRCode, .autoRedactPII, .watermark,
+                                                        .imageBorder, .print, .pinToScreen]
 
     var body: some View {
         Form {
@@ -429,6 +431,10 @@ private struct PipelineTab: View {
             }
 
             if options.contains(.uploadCustomHTTP) {
+                CustomUploaderSection()
+            }
+
+            if options.contains(.uploadCustomHTTP) {
                 Section {
                     HStack(spacing: 8) {
                         Picker("Method", selection: $customHTTPMethod) {
@@ -460,6 +466,11 @@ private struct PipelineTab: View {
                     Text("Leave File field empty to send a raw PNG body instead of multipart form-data.")
                         .font(.caption).foregroundStyle(.secondary)
                 } header: { Text("Custom HTTP Upload") }
+                .disabled(!Defaults[.activeCustomUploaderID].isEmpty)
+            }
+
+            if options.contains(.shortenURL) {
+                URLShortenerSection()
             }
 
             if options.contains(.ocr) {
@@ -1456,5 +1467,134 @@ extension Key {
         case .f10: return "F10"; case .f11: return "F11"; case .f12: return "F12"
         default: return "?"
         }
+    }
+}
+
+// MARK: - Custom Uploader Section
+
+/// ShareX `.sxcu` destinations: import, pick the active one, remove.
+private struct CustomUploaderSection: View {
+    @Default(.customUploaders)          var uploaders
+    @Default(.activeCustomUploaderID)   var activeID
+    @State private var importError: String?
+
+    var body: some View {
+        Section {
+            if uploaders.isEmpty {
+                Text("No custom destinations imported yet.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Picker("Destination", selection: $activeID) {
+                    Text("Manual settings below").tag("")
+                    ForEach(uploaders) { uploader in
+                        Text(uploader.name).tag(uploader.id.uuidString)
+                    }
+                }
+                ForEach(uploaders) { uploader in
+                    HStack {
+                        Image(systemName: uploader.id.uuidString == activeID
+                              ? "largecircle.fill.circle" : "circle")
+                            .foregroundStyle(uploader.id.uuidString == activeID
+                                             ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        Text(uploader.name)
+                        Spacer()
+                        Button("Remove", role: .destructive) { remove(uploader.id) }
+                            .controlSize(.small)
+                    }
+                }
+            }
+
+            HStack {
+                Button("Import .sxcu…") { importConfig() }
+                Button("Import from Clipboard") { importFromClipboard() }
+                    .disabled(NSPasteboard.general.string(forType: .string)?.isEmpty ?? true)
+                Spacer()
+            }
+
+            if let importError {
+                Text(importError)
+                    .font(.caption).foregroundStyle(.red)
+            }
+
+            Text("ShareX custom uploader files work unchanged — the URL, thumbnail and deletion "
+                 + "templates ({json:…}, {header:…}, {response}) are all supported.")
+                .font(.caption).foregroundStyle(.secondary)
+        } header: { Text("Custom Destinations (.sxcu)") }
+    }
+
+    // MARK: Actions
+
+    private func importConfig() {
+        let panel = NSOpenPanel()
+        panel.title = "Import ShareX Custom Uploader"
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [UTType(filenameExtension: "sxcu"), .json, .plainText].compactMap { $0 }
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+                importError = "Could not read \(url.lastPathComponent)."
+                continue
+            }
+            store(json: text, fallbackName: url.deletingPathExtension().lastPathComponent)
+        }
+    }
+
+    private func importFromClipboard() {
+        guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        store(json: text, fallbackName: "Clipboard")
+    }
+
+    /// Parses before storing, so a bad file is rejected at import time rather
+    /// than on the next capture.
+    private func store(json: String, fallbackName: String) {
+        do {
+            let config = try ShareXUploaderConfig.parse(json: json)
+            let name = config.name.isEmpty ? fallbackName : config.name
+            var updated = uploaders.filter { $0.name != name }
+            let stored = StoredCustomUploader(name: name, json: json)
+            updated.append(stored)
+            uploaders = updated
+            activeID = stored.id.uuidString
+            importError = nil
+        } catch {
+            importError = error.localizedDescription
+        }
+    }
+
+    private func remove(_ id: UUID) {
+        uploaders.removeAll { $0.id == id }
+        if activeID == id.uuidString { activeID = "" }
+    }
+}
+
+// MARK: - URL Shortener Section
+
+private struct URLShortenerSection: View {
+    @Default(.urlShortenerService)             var service
+    @Default(.customShortenerURLTemplate)      var template
+    @Default(.customShortenerResponseTemplate) var responseTemplate
+
+    var body: some View {
+        Section {
+            Picker("Service", selection: $service) {
+                ForEach(ShortenerService.allCases, id: \.rawValue) { candidate in
+                    Text(candidate.title).tag(candidate.rawValue)
+                }
+            }
+            if service == ShortenerService.custom.rawValue {
+                LabeledContent("Request URL") {
+                    TextField("https://short.example/api?url={url}", text: $template)
+                        .textFieldStyle(.roundedBorder)
+                }
+                LabeledContent("Response") {
+                    TextField("{json:shorturl}  (empty = whole response)", text: $responseTemplate)
+                        .textFieldStyle(.roundedBorder)
+                }
+            }
+            Text("The shortened link is what lands on the clipboard. If the shortener fails, "
+                 + "the original link is kept.")
+                .font(.caption).foregroundStyle(.secondary)
+        } header: { Text("URL Shortener") }
     }
 }

@@ -1,0 +1,383 @@
+import AppKit
+import Defaults
+import Foundation
+import ReticleCore
+import ReticleUploaders
+import UniformTypeIdentifiers
+import UserNotifications
+
+/// One place where every upload happens — captures, recordings, files dropped
+/// on the drop zone, and whatever is on the clipboard.
+///
+/// Destinations are built from the after-capture options, so a workflow that
+/// overrides its destinations and a manual "Upload File…" go through exactly
+/// the same code: upload → optional shortener → link format → clipboard →
+/// history → notification.
+@MainActor
+final class UploadService {
+
+    static let shared = UploadService()
+    private init() {}
+
+    // MARK: - Destinations
+
+    struct Destinations {
+        var uploaders: [any Uploader] = []
+        /// Human-readable reasons a selected destination could not be built.
+        var problems: [String] = []
+        var isEmpty: Bool { uploaders.isEmpty }
+    }
+
+    /// Builds the uploaders selected by `options`, reporting the ones whose
+    /// settings are incomplete rather than silently skipping them.
+    func destinations(for options: Set<AfterCaptureOption>) -> Destinations {
+        var result = Destinations()
+
+        if options.contains(.uploadToImgur) {
+            let clientID = Defaults[.imgurClientID]
+            if clientID.isEmpty {
+                result.problems.append("Imgur Client ID not configured. Add it in Settings → Pipeline.")
+            } else {
+                result.uploaders.append(ImgurUploader(clientID: clientID))
+            }
+        }
+
+        if options.contains(.uploadToS3) {
+            if let uploader = s3Uploader() {
+                result.uploaders.append(uploader)
+            } else {
+                result.problems.append(
+                    "S3 not configured. Fill in bucket, access key, and secret in Settings → Pipeline.")
+            }
+        }
+
+        if options.contains(.uploadCustomHTTP) {
+            do {
+                if let uploader = try customUploader() {
+                    result.uploaders.append(uploader)
+                } else {
+                    result.problems.append("Custom HTTP URL not configured. Add it in Settings → Pipeline.")
+                }
+            } catch {
+                result.problems.append(error.localizedDescription)
+            }
+        }
+
+        if options.contains(.uploadToSFTP) {
+            if let uploader = sftpUploader() {
+                result.uploaders.append(uploader)
+            } else {
+                result.problems.append("SFTP host not configured. Add it in Settings → Pipeline.")
+            }
+        }
+
+        return result
+    }
+
+    private func s3Uploader() -> S3Uploader? {
+        let bucket = Defaults[.s3Bucket]
+        let keyID  = Defaults[.s3AccessKeyID]
+        let secret = Defaults[.s3SecretAccessKey]
+        guard !bucket.isEmpty, !keyID.isEmpty, !secret.isEmpty else { return nil }
+        return S3Uploader(config: S3Uploader.Config(
+            bucket: bucket,
+            region: Defaults[.s3Region].isEmpty ? "us-east-1" : Defaults[.s3Region],
+            accessKeyID: keyID,
+            secretAccessKey: secret,
+            keyPrefix: Defaults[.s3KeyPrefix],
+            publicURLTemplate: Defaults[.s3PublicURLTemplate],
+            pathStyle: Defaults[.s3PathStyle]))
+    }
+
+    private func sftpUploader() -> SFTPUploader? {
+        let host = Defaults[.sftpHost]
+        guard !host.isEmpty else { return nil }
+        return SFTPUploader(config: SFTPUploader.Config(
+            host: host,
+            port: Defaults[.sftpPort],
+            username: Defaults[.sftpUsername],
+            password: Defaults[.sftpPassword],
+            privateKeyPath: Defaults[.sftpPrivateKeyPath],
+            remotePath: Defaults[.sftpRemotePath],
+            publicBaseURL: Defaults[.sftpPublicURL]))
+    }
+
+    /// The selected `.sxcu` destination, or the manual Custom HTTP fields when
+    /// none is selected.  Throws when the stored `.sxcu` cannot be parsed.
+    private func customUploader() throws -> CustomHTTPUploader? {
+        let activeID = Defaults[.activeCustomUploaderID]
+        if !activeID.isEmpty,
+           let stored = Defaults[.customUploaders].first(where: { $0.id.uuidString == activeID }) {
+            var config = try ShareXUploaderConfig.parse(json: stored.json)
+            if !stored.name.isEmpty { config.name = stored.name }
+            return CustomHTTPUploader(config: config)
+        }
+
+        let endpoint = Defaults[.customHTTPURL]
+        guard !endpoint.isEmpty else { return nil }
+        return CustomHTTPUploader(config: CustomHTTPUploader.Config(
+            method: Defaults[.customHTTPMethod],
+            url: endpoint,
+            fileFormField: Defaults[.customHTTPFileField],
+            responseURLPath: Defaults[.customHTTPResponsePath],
+            headers: Self.parseHeaders(Defaults[.customHTTPHeadersRaw])))
+    }
+
+    /// Newline-separated "Key: Value" pairs as typed in Settings.
+    static func parseHeaders(_ raw: String) -> [String: String] {
+        var headers: [String: String] = [:]
+        for line in raw.components(separatedBy: "\n") {
+            let parts = line.components(separatedBy: ":").map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count >= 2, !parts[0].isEmpty else { continue }
+            headers[parts[0]] = parts[1...].joined(separator: ":")
+        }
+        return headers
+    }
+
+    // MARK: - Uploading
+
+    /// Sends `payload` to every destination selected by `options`.
+    /// - Parameters:
+    ///   - historyID: history entry to stamp the resulting link onto, if any.
+    ///   - notifyOnSuccess: post a desktop notification when the link is ready —
+    ///     used by manual uploads, where there is no capture notification.
+    func upload(
+        _ payload: UploadPayload,
+        options: Set<AfterCaptureOption>,
+        historyID: UUID? = nil,
+        notifyOnSuccess: Bool = false
+    ) {
+        let built = destinations(for: options)
+        for problem in built.problems { showError(message: problem) }
+        guard !built.isEmpty else { return }
+
+        for uploader in built.uploaders {
+            Task {
+                do {
+                    let result = try await uploader.upload(payload)
+                    await self.finish(
+                        result: result, options: options,
+                        historyID: historyID, notify: notifyOnSuccess)
+                } catch {
+                    self.showError(message: "\(uploader.displayName): \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    /// Uploads an image, encoding it as PNG first.
+    func uploadImage(
+        _ image: CGImage,
+        filename: String = "screenshot.png",
+        options: Set<AfterCaptureOption>,
+        historyID: UUID? = nil,
+        notifyOnSuccess: Bool = false
+    ) {
+        guard let data = ImageEncoding.pngData(from: image) else {
+            showError(message: "Could not encode the image for upload.")
+            return
+        }
+        upload(
+            UploadPayload(data: data, filename: filename, contentType: "image/png"),
+            options: options, historyID: historyID, notifyOnSuccess: notifyOnSuccess)
+    }
+
+    // MARK: - Completion
+
+    private func finish(
+        result: UploadResult,
+        options: Set<AfterCaptureOption>,
+        historyID: UUID?,
+        notify: Bool
+    ) async {
+        var link = result.url
+        if options.contains(.shortenURL) {
+            do {
+                link = try await shorten(link)
+            } catch {
+                // A failed shortener must not lose the working link.
+                showError(message: "URL shortener failed: \(error.localizedDescription)")
+            }
+        }
+
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(Self.format(link), forType: .string)
+
+        if let historyID {
+            CaptureHistoryManager.shared.attachUpload(
+                id: historyID,
+                url: link,
+                deletionURL: result.deletionURL,
+                destination: result.destination)
+        }
+
+        if options.contains(.openUploadedURL) { NSWorkspace.shared.open(link) }
+        if notify { await Self.postNotification(title: "Upload complete", body: link.absoluteString) }
+    }
+
+    /// Runs `url` through the configured shortener; returns it unchanged when
+    /// no shortener is selected.
+    func shorten(_ url: URL) async throws -> URL {
+        let service = ShortenerService(rawValue: Defaults[.urlShortenerService]) ?? .none
+        guard let shortener = service.makeShortener(
+            customURLTemplate: Defaults[.customShortenerURLTemplate],
+            customResponseTemplate: Defaults[.customShortenerResponseTemplate])
+        else { return url }
+        return try await shortener.shorten(url)
+    }
+
+    /// Wraps the link in the format chosen in Settings → Pipeline.
+    static func format(_ url: URL) -> String {
+        let raw = url.absoluteString
+        switch Defaults[.uploadLinkFormat] {
+        case "html":     return "<img src=\"\(raw)\" alt=\"Screenshot\">"
+        case "markdown": return "![Screenshot](\(raw))"
+        case "bbcode":   return "[img]\(raw)[/img]"
+        default:         return raw
+        }
+    }
+
+    // MARK: - Manual entry points
+
+    /// Options that describe uploading, with every capture-side task stripped —
+    /// a manual upload must not re-print or re-pin anything.
+    private var manualOptions: Set<AfterCaptureOption> {
+        let uploadRelated: Set<AfterCaptureOption> = [
+            .uploadToImgur, .uploadToS3, .uploadCustomHTTP, .uploadToSFTP,
+            .shortenURL, .openUploadedURL,
+        ]
+        var options = Set(Defaults[.afterCaptureOptions]).intersection(uploadRelated)
+        // Nothing enabled yet: fall back to the one destination that is ready.
+        if destinations(for: options).isEmpty {
+            for candidate in [AfterCaptureOption.uploadCustomHTTP, .uploadToS3, .uploadToSFTP, .uploadToImgur]
+            where !destinations(for: [candidate]).isEmpty {
+                options.insert(candidate)
+                break
+            }
+        }
+        return options
+    }
+
+    /// Uploads a file from disk.
+    func uploadFile(at url: URL) {
+        do {
+            let data = try Data(contentsOf: url)
+            manualUpload(
+                UploadPayload(
+                    data: data,
+                    filename: url.lastPathComponent,
+                    contentType: ImageEncoding.mimeType(forPathExtension: url.pathExtension)),
+                localPath: url.path)
+        } catch {
+            showError(message: "Could not read \(url.lastPathComponent): \(error.localizedDescription)")
+        }
+    }
+
+    /// Uploads an image that came from somewhere other than a capture — the
+    /// clipboard, or a drag out of another app.
+    func uploadImage(_ image: CGImage, named filename: String = "image.png") {
+        guard let data = ImageEncoding.pngData(from: image) else {
+            showError(message: "Could not encode the image for upload.")
+            return
+        }
+        manualUpload(UploadPayload(data: data, filename: filename, contentType: "image/png"), localPath: nil)
+    }
+
+    /// Uploads plain text as a file — ShareX's text uploader, in miniature.
+    func uploadText(_ text: String, named filename: String = "clipboard.txt") {
+        manualUpload(
+            UploadPayload(data: Data(text.utf8), filename: filename, contentType: "text/plain"),
+            localPath: nil)
+    }
+
+    /// Opens a file picker and uploads the chosen file.
+    func promptForFileUpload() {
+        let panel = NSOpenPanel()
+        panel.title = "Upload File"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls { uploadFile(at: url) }
+    }
+
+    /// Uploads whatever the clipboard holds — a file, an image, or text.
+    func uploadClipboard() {
+        let pasteboard = NSPasteboard.general
+
+        if let url = (pasteboard.readObjects(forClasses: [NSURL.self]) as? [URL])?
+            .first(where: { $0.isFileURL }) {
+            uploadFile(at: url)
+            return
+        }
+
+        if let image = pasteboard.readObjects(forClasses: [NSImage.self])?.first as? NSImage,
+           let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            uploadImage(cgImage, named: "clipboard.png")
+            return
+        }
+
+        if let text = pasteboard.string(forType: .string), !text.isEmpty {
+            uploadText(text)
+            return
+        }
+
+        showError(message: "The clipboard holds nothing that can be uploaded.")
+    }
+
+    /// Shared tail for every manual upload: check a destination exists, record
+    /// the entry so the link is recoverable later, then send it.
+    private func manualUpload(_ payload: UploadPayload, localPath: String?) {
+        let options = manualOptions
+        guard !destinations(for: options).isEmpty else {
+            showError(message: "No upload destination is configured. Set one up in Settings → Pipeline.")
+            return
+        }
+        let historyID = recordManualUpload(payload: payload, localPath: localPath)
+        upload(payload, options: options, historyID: historyID, notifyOnSuccess: true)
+    }
+
+    // MARK: - History
+
+    private func recordManualUpload(payload: UploadPayload, localPath: String?) -> UUID {
+        var thumbnail: Data?
+        var pixelSize = (width: 0, height: 0)
+        if payload.isImage,
+           let source = NSImage(data: payload.data)?
+               .cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            thumbnail = CaptureHistoryManager.makeThumbnail(from: source)
+            pixelSize = (source.width, source.height)
+        }
+        let item = HistoryItem(
+            filePath: localPath,
+            sourceRect: .zero,
+            scaleFactor: 1,
+            widthPx: pixelSize.width,
+            heightPx: pixelSize.height,
+            thumbnailData: thumbnail,
+            title: payload.filename)
+        CaptureHistoryManager.shared.add(item)
+        return item.id
+    }
+
+    // MARK: - Feedback
+
+    static func postNotification(title: String, body: String) async {
+        let center = UNUserNotificationCenter.current()
+        _ = try? await center.requestAuthorization(options: [.alert, .sound])
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body  = body
+        try? await center.add(
+            UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
+    private func showError(message: String) {
+        let alert = NSAlert()
+        alert.messageText = "Upload failed"
+        alert.informativeText = message
+        alert.alertStyle = .warning
+        alert.runModal()
+    }
+}

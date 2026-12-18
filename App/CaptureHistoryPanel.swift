@@ -29,14 +29,34 @@ final class CaptureHistoryPanel: NSPanel {
 
 private struct HistoryView: View {
     @ObservedObject private var mgr = CaptureHistoryManager.shared
+    @State private var query = ""
     private let columns = [GridItem(.adaptive(minimum: 160, maximum: 220), spacing: 12)]
+
+    /// Filename, title, destination and uploaded link are all searchable —
+    /// finding "the link I pasted last week" is the point of a history.
+    private var items: [HistoryItem] {
+        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !needle.isEmpty else { return mgr.items }
+        return mgr.items.filter { item in
+            let haystack = [
+                item.title,
+                item.filePath ?? "",
+                item.uploadURL ?? "",
+                item.destination ?? "",
+            ].joined(separator: " ").lowercased()
+            return haystack.contains(needle)
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             // Toolbar
             HStack {
-                Text("\(mgr.items.count) captures")
+                Text("\(items.count) captures")
                     .font(.caption).foregroundStyle(.secondary)
+                TextField("Search", text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 220)
                 Spacer()
                 Button("Clear All") {
                     mgr.clear()
@@ -50,22 +70,38 @@ private struct HistoryView: View {
 
             Divider()
 
-            if mgr.items.isEmpty {
+            if items.isEmpty {
                 Spacer()
                 VStack(spacing: 8) {
                     Image(systemName: "photo.on.rectangle.angled")
                         .font(.system(size: 48, weight: .ultraLight))
                         .foregroundStyle(.tertiary)
-                    Text("No captures yet")
+                    Text(query.isEmpty ? "No captures yet" : "No matches")
                         .font(.title3).foregroundStyle(.secondary)
                 }
                 Spacer()
             } else {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(mgr.items) { item in
+                        ForEach(items) { item in
                             HistoryItemCell(item: item)
                                 .contextMenu {
+                                    if let link = item.uploadURL, let uploaded = URL(string: link) {
+                                        Button("Copy Link") {
+                                            NSPasteboard.general.clearContents()
+                                            NSPasteboard.general.setString(
+                                                UploadService.format(uploaded), forType: .string)
+                                        }
+                                        Button("Open Link") { NSWorkspace.shared.open(uploaded) }
+                                        if let deletion = item.deletionURL.flatMap(URL.init(string:)) {
+                                            Button("Open Deletion Link") { NSWorkspace.shared.open(deletion) }
+                                        }
+                                        Divider()
+                                    }
+                                    if let url = item.fileURL, item.uploadURL == nil {
+                                        Button("Upload") { UploadService.shared.uploadFile(at: url) }
+                                        Divider()
+                                    }
                                     if let url = item.fileURL {
                                         Button("Reveal in Finder") {
                                             NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -138,6 +174,13 @@ private struct HistoryItemCell: View {
                     Text(url.lastPathComponent)
                         .font(.caption2).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle)
+                }
+                if let link = item.uploadURL {
+                    Label(link, systemImage: "link")
+                        .font(.caption2)
+                        .foregroundStyle(.tint)
+                        .lineLimit(1).truncationMode(.middle)
+                        .help(item.destination.map { "Uploaded to \($0)" } ?? link)
                 }
             }
             .padding(.horizontal, 4)

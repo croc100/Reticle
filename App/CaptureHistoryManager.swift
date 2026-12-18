@@ -34,6 +34,15 @@ final class CaptureHistoryManager: ObservableObject {
         save()
     }
 
+    /// Stamps the link an upload returned onto an existing entry.
+    func attachUpload(id: UUID, url: URL, deletionURL: URL?, destination: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].uploadURL   = url.absoluteString
+        items[index].deletionURL = deletionURL?.absoluteString
+        items[index].destination = destination.isEmpty ? nil : destination
+        save()
+    }
+
     func remove(id: UUID) {
         items.removeAll { $0.id == id }
         save()

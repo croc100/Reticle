@@ -92,6 +92,7 @@ Each tool is **sticky** — stays active until you switch to another.
 | Desktop notification with thumbnail | ✅ |
 | OCR — extract text via Vision framework | ✅ |
 | Pin to screen (floating image overlay) | ✅ |
+| Scan QR code / barcode in the capture | ✅ |
 | Open in viewer | ✅ |
 | Reveal in Finder | ✅ |
 | Copy file path | ✅ |
@@ -104,8 +105,24 @@ Each tool is **sticky** — stays active until you switch to another.
 | Amazon S3 / Backblaze B2 / Cloudflare R2 | ✅ |
 | SFTP | ✅ |
 | Custom HTTP uploader (JSON-defined) | ✅ |
+| **ShareX `.sxcu` custom uploader import** | ✅ |
+| URL shortener (is.gd · v.gd · TinyURL · custom) | ✅ |
 | Google Drive / Dropbox | 🔜 |
-| URL shortener | 🔜 |
+
+Any `.sxcu` file written for ShareX — your own, or one from your host's docs —
+imports unchanged in **Settings → Pipeline → Custom Destinations**, including the
+`{json:…}` / `{header:…}` / `{response}` response templates, extra form arguments,
+query parameters, headers, and the thumbnail and deletion links.
+
+### Upload anything
+
+| Feature | Status |
+|---|:---:|
+| Upload a file from disk (`Upload → Upload File…`) | ✅ |
+| Upload whatever is on the clipboard (image, file, text) | ✅ |
+| Floating drop zone — drag anything onto it to upload | ✅ |
+| Link history: copy link, open link, open deletion link | ✅ |
+| Link format: plain URL · HTML · Markdown · BBCode | ✅ |
 
 ### Recording
 
@@ -121,6 +138,8 @@ Each tool is **sticky** — stays active until you switch to another.
 | Tool | Status |
 |---|:---:|
 | Screen color picker (loupe + HEX copy) | ✅ |
+| QR code — generate from text, scan from a screen region | ✅ |
+| Searchable capture history (filename, link, destination) | ✅ |
 | Clipboard history (⌘⇧V, last 30 items) | ✅ |
 | OCR result panel | ✅ |
 | Workflow profiles (hotkey → capture mode → upload) | ✅ |
@@ -168,6 +187,11 @@ ShareX is the undisputed best screenshot tool — on Windows. Reticle aims for *
 | Annotation toolbar (21 tools) | ✅ | ✅ |
 | Workflow / after-capture pipeline | ✅ | ✅ |
 | Cloud upload destinations | ✅ | ✅ |
+| `.sxcu` custom uploader files | ✅ | ✅ |
+| URL shorteners | ✅ | ✅ |
+| Upload file / clipboard / drop zone | ✅ | ✅ |
+| Upload history with deletion links | ✅ | ✅ |
+| QR code generate / scan | ✅ | ✅ |
 | Screen recording (MP4 / GIF) | ✅ | ✅ |
 
 ---
@@ -175,7 +199,7 @@ ShareX is the undisputed best screenshot tool — on Windows. Reticle aims for *
 ## Coming Soon
 
 - **Notarized DMG** — no more `xattr` bypass on first launch
-- **QR code** — generate / scan from captured image
+- **Google Drive / Dropbox** destinations
 
 ---
 
@@ -256,7 +280,7 @@ ReticleApp          — Menu bar app, hotkey wiring, capture coordinator
 ├── ReticleNaming   — Filename token parser (%year%, %counter%, %app%, …)
 ├── ReticleVision   — Vision framework OCR + PII detector
 ├── ReticleWorkflow — Hotkey → workflow profile binding
-├── ReticleUploaders— Upload adapters (Imgur, S3, custom HTTP, …)
+├── ReticleUploaders— Upload adapters (Imgur, S3, SFTP, ShareX .sxcu, shorteners)
 └── ReticleCore     — Shared models, protocols, Defaults keys
 ```
 
