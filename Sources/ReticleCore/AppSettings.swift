@@ -134,6 +134,14 @@ public extension Defaults.Keys {
     /// Where the short link sits in the reply, e.g. `{json:shorturl}`. Empty = whole body.
     static let customShortenerResponseTemplate = Key<String>("customShortenerResponseTemplate", default: "")
 
+    // MARK: Clipboard History
+
+    /// How many clipboard entries to keep (10–200).
+    static let clipboardHistoryLimit = Key<Int>("clipboardHistoryLimit", default: 30)
+
+    /// Keep watching the clipboard while Reticle runs.
+    static let clipboardHistoryEnabled = Key<Bool>("clipboardHistoryEnabled", default: true)
+
     // MARK: Drop Zone
 
     /// Show the floating drop target that uploads anything dropped on it.

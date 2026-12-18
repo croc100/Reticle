@@ -19,6 +19,13 @@ struct MenuBarMenuView: View {
     @Default(.fullscreenHotkeyMods)   var fullMods
     @ObservedObject private var autoCapture = AutoCaptureManager.shared
     @Default(.dropZoneVisible) var dropZoneVisible
+    @ObservedObject private var uploads = UploadActivityCenter.shared
+
+    /// "Uploads…" gains a live count while anything is in flight.
+    private var uploadsLabel: String {
+        let active = uploads.activeCount
+        return active > 0 ? "Uploads…  (\(active) in progress)" : "Uploads…"
+    }
 
     var body: some View {
         // MARK: Screenshot section
@@ -92,6 +99,14 @@ struct MenuBarMenuView: View {
         Menu("Upload") {
             Button("Upload File…")         { UploadService.shared.promptForFileUpload() }
             Button("Upload from Clipboard") { UploadService.shared.uploadClipboard() }
+            Divider()
+            Button(uploadsLabel) { UploadActivityPanel.shared.toggle() }
+            if let link = uploads.latestLink {
+                Button("Copy Last Link") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(UploadService.format(link), forType: .string)
+                }
+            }
             Divider()
             Button(dropZoneVisible ? "Hide Drop Zone" : "Show Drop Zone") {
                 UploadDropPanel.shared.toggle()

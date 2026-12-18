@@ -148,21 +148,53 @@ final class UploadService {
         notifyOnSuccess: Bool = false
     ) {
         let built = destinations(for: options)
-        for problem in built.problems { showError(message: problem) }
+        for problem in built.problems { report(problem) }
         guard !built.isEmpty else { return }
 
         for uploader in built.uploaders {
-            Task {
-                do {
-                    let result = try await uploader.upload(payload)
-                    await self.finish(
-                        result: result, options: options,
-                        historyID: historyID, notify: notifyOnSuccess)
-                } catch {
-                    self.showError(message: "\(uploader.displayName): \(error.localizedDescription)")
+            send(payload, to: uploader, options: options, historyID: historyID, notify: notifyOnSuccess)
+        }
+    }
+
+    /// One destination, one activity row: progress while it runs, a link or a
+    /// reason when it ends, cancellable and retryable throughout.
+    private func send(
+        _ payload: UploadPayload,
+        to uploader: any Uploader,
+        options: Set<AfterCaptureOption>,
+        historyID: UUID?,
+        notify: Bool
+    ) {
+        let activity = UploadActivityCenter.shared
+        let id = activity.begin(
+            filename: payload.filename,
+            destination: uploader.displayName,
+            byteCount: payload.data.count)
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await uploader.upload(payload) { fraction in
+                    Task { @MainActor in activity.update(id: id, fraction: fraction) }
                 }
+                guard !Task.isCancelled else { return }
+                activity.succeed(id: id, url: result.url, deletionURL: result.deletionURL)
+                await self.finish(
+                    result: result, options: options, historyID: historyID, notify: notify)
+            } catch is CancellationError {
+                activity.cancel(id: id)
+            } catch {
+                activity.fail(id: id, message: error.localizedDescription)
+                await Self.postNotification(
+                    title: "Upload failed — \(uploader.displayName)",
+                    body: error.localizedDescription)
             }
         }
+
+        activity.register(task: task, for: id)
+        activity.register(retry: { [weak self] in
+            self?.send(payload, to: uploader, options: options, historyID: historyID, notify: notify)
+        }, for: id)
     }
 
     /// Uploads an image, encoding it as PNG first.
@@ -174,7 +206,7 @@ final class UploadService {
         notifyOnSuccess: Bool = false
     ) {
         guard let data = ImageEncoding.pngData(from: image) else {
-            showError(message: "Could not encode the image for upload.")
+            report("Could not encode the image for upload.")
             return
         }
         upload(
@@ -196,7 +228,7 @@ final class UploadService {
                 link = try await shorten(link)
             } catch {
                 // A failed shortener must not lose the working link.
-                showError(message: "URL shortener failed: \(error.localizedDescription)")
+                report("URL shortener failed: \(error.localizedDescription)")
             }
         }
 
@@ -269,7 +301,8 @@ final class UploadService {
                     contentType: ImageEncoding.mimeType(forPathExtension: url.pathExtension)),
                 localPath: url.path)
         } catch {
-            showError(message: "Could not read \(url.lastPathComponent): \(error.localizedDescription)")
+            report("Could not read \(url.lastPathComponent): \(error.localizedDescription)",
+                   filename: url.lastPathComponent)
         }
     }
 
@@ -277,7 +310,7 @@ final class UploadService {
     /// clipboard, or a drag out of another app.
     func uploadImage(_ image: CGImage, named filename: String = "image.png") {
         guard let data = ImageEncoding.pngData(from: image) else {
-            showError(message: "Could not encode the image for upload.")
+            report("Could not encode the image for upload.")
             return
         }
         manualUpload(UploadPayload(data: data, filename: filename, contentType: "image/png"), localPath: nil)
@@ -323,7 +356,7 @@ final class UploadService {
             return
         }
 
-        showError(message: "The clipboard holds nothing that can be uploaded.")
+        report("The clipboard holds nothing that can be uploaded.")
     }
 
     /// Shared tail for every manual upload: check a destination exists, record
@@ -331,7 +364,8 @@ final class UploadService {
     private func manualUpload(_ payload: UploadPayload, localPath: String?) {
         let options = manualOptions
         guard !destinations(for: options).isEmpty else {
-            showError(message: "No upload destination is configured. Set one up in Settings → Pipeline.")
+            report("No upload destination is configured. Set one up in Settings → Pipeline.",
+                   filename: payload.filename)
             return
         }
         let historyID = recordManualUpload(payload: payload, localPath: localPath)
@@ -373,11 +407,10 @@ final class UploadService {
             UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
-    private func showError(message: String) {
-        let alert = NSAlert()
-        alert.messageText = "Upload failed"
-        alert.informativeText = message
-        alert.alertStyle = .warning
-        alert.runModal()
+    /// Reports a problem without stealing focus: a row in the Uploads panel and
+    /// a notification, instead of the modal alert this used to throw up.
+    private func report(_ message: String, destination: String = "Reticle", filename: String = "") {
+        UploadActivityCenter.shared.reportProblem(message, destination: destination, filename: filename)
+        Task { await Self.postNotification(title: "Upload failed", body: message) }
     }
 }

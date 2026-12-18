@@ -58,6 +58,8 @@ struct OverlayToolbarView: View {
             toolOptions()
 
             UndoButton(vm: vm)
+            RedoButton(vm: vm)
+            HelpButton(vm: vm)
             divider()
 
             Button("Cancel") { vm.onCancel?() }
@@ -208,7 +210,7 @@ private struct ToolbarButton: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
-        .help(tip)
+        .help(tool.shortcutKey.map { "\(tip)   [\(String($0).uppercased())]" } ?? tip)
         .onHover { hovered = $0 }
     }
 
@@ -236,6 +238,49 @@ private struct UndoButton: View {
         .buttonStyle(.plain)
         .disabled(!vm.canUndo)
         .keyboardShortcut("z", modifiers: .command)
+        .padding(.trailing, 4)
+        .onHover { hovered = $0 }
+    }
+}
+
+// MARK: - RedoButton
+
+private struct RedoButton: View {
+    @ObservedObject var vm: OverlayViewModel
+    @State private var hovered = false
+
+    var body: some View {
+        Button { vm.redo() } label: {
+            Image(systemName: "arrow.uturn.forward")
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 32, height: 32)
+                .background(hovered ? Color.primary.opacity(0.06) : .clear)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .disabled(!vm.canRedo)
+        .keyboardShortcut("z", modifiers: [.command, .shift])
+        .help("Redo  ⇧⌘Z")
+        .onHover { hovered = $0 }
+    }
+}
+
+// MARK: - HelpButton
+
+private struct HelpButton: View {
+    @ObservedObject var vm: OverlayViewModel
+    @State private var hovered = false
+
+    var body: some View {
+        Button { vm.showsShortcutHelp.toggle() } label: {
+            Image(systemName: "questionmark.circle")
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 32, height: 32)
+                .background(hovered ? Color.primary.opacity(0.06) : .clear)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .help("Keyboard shortcuts  ?")
         .padding(.trailing, 4)
         .onHover { hovered = $0 }
     }

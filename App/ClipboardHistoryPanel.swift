@@ -1,5 +1,7 @@
-import SwiftUI
 import AppKit
+import Defaults
+import ReticleVision
+import SwiftUI
 
 // MARK: - ClipboardHistoryPanel
 
@@ -52,6 +54,7 @@ private struct ClipboardHistoryView: View {
     let onClose: () -> Void
 
     @State private var searchText = ""
+    @Default(.clipboardHistoryLimit) private var limit
 
     private var filtered: [ClipboardItem] {
         guard !searchText.isEmpty else { return manager.items }
@@ -90,6 +93,7 @@ private struct ClipboardHistoryView: View {
                     ClipboardRowView(item: item) {
                         ClipboardHistoryManager.shared.copyToClipboard(item)
                     }
+                    .contextMenu { ClipboardItemActions(item: item) }
                 }
                 .listStyle(.plain)
             }
@@ -98,7 +102,7 @@ private struct ClipboardHistoryView: View {
 
             // Footer
             HStack {
-                Text("\(manager.items.count) items")
+                Text("\(manager.items.count) / \(limit) items")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Clear All") { manager.clear() }
@@ -166,5 +170,61 @@ private struct ClipboardRowView: View {
         case .text(let s): return "\(s.count) characters"
         case .image(let i): return "Image \(Int(i.size.width))×\(Int(i.size.height))"
         }
+    }
+}
+
+// MARK: - ClipboardItemActions
+
+/// What you can do with a clipboard entry without leaving the list: the
+/// shortest path from "I copied that earlier" to a link, a pin, or text.
+private struct ClipboardItemActions: View {
+    let item: ClipboardItem
+
+    var body: some View {
+        Button("Copy") { ClipboardHistoryManager.shared.copyToClipboard(item) }
+
+        if case .text(let text) = item {
+            if let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+               url.scheme?.hasPrefix("http") == true {
+                Button("Open Link") { NSWorkspace.shared.open(url) }
+            }
+            Divider()
+            Button("Upload as Text File") { UploadService.shared.uploadText(text) }
+        }
+
+        if let image = item.cgImage {
+            Divider()
+            Button("Upload") { UploadService.shared.uploadImage(image, named: "clipboard.png") }
+            Button("Pin to Screen") { PinToScreenPanel.pin(image: image) }
+            Button("Extract Text (OCR)") { runOCR(on: image) }
+            Button("Save as PNG…") { save(image) }
+        }
+
+        Divider()
+        Button("Delete", role: .destructive) { ClipboardHistoryManager.shared.remove(item) }
+    }
+
+    // MARK: Actions
+
+    private func runOCR(on image: CGImage) {
+        Task {
+            let languages = Defaults[.ocrLanguages]
+            do {
+                let text = try await OCRProcessor(languages: languages).recognizeText(in: image)
+                OCRResultPanel.shared.show(text: text)
+            } catch {
+                OCRResultPanel.shared.show(text: "OCR failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func save(_ image: CGImage) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "clipboard.png"
+        panel.allowedContentTypes = [.png]
+        guard panel.runModal() == .OK, let url = panel.url,
+              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        else { return }
+        try? data.write(to: url, options: .atomic)
     }
 }

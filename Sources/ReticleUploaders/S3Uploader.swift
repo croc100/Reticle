@@ -58,13 +58,19 @@ public struct S3Uploader: Uploader, Sendable {
 
     // MARK: - Uploader
 
-    public func upload(_ payload: UploadPayload) async throws -> UploadResult {
+    public func upload(
+        _ payload: UploadPayload,
+        progress: UploadProgressHandler? = nil
+    ) async throws -> UploadResult {
         let key = config.keyPrefix + objectFilename(extension: (payload.filename as NSString).pathExtension)
-        let request = try signedRequest(
+        var request = try signedRequest(
             method: "PUT", key: key, body: payload.data, contentType: payload.contentType, now: Date()
         )
+        // The signature covers the body's hash, not where the bytes are carried,
+        // so moving them out of the request for streaming keeps it valid.
+        request.httpBody = nil
 
-        let http = try await send(request)
+        let (_, http) = try await UploadTransport.send(request, body: payload.data, progress: progress)
         guard (200..<300).contains(http.statusCode) else {
             throw UploadError.serverError(statusCode: http.statusCode, body: "S3 PUT failed")
         }

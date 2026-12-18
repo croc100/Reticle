@@ -1,5 +1,6 @@
 import AppKit
 import CoreImage
+import ReticleCore
 
 // MARK: - Line Style
 
@@ -41,6 +42,13 @@ final class OverlayViewModel: ObservableObject {
 
     @Published var annotations: [Annotation] = []
     @Published var canUndo: Bool = false
+    @Published var canRedo: Bool = false
+
+    /// What pressing Done (or ⌘C / ⌘S) should do with the result.
+    @Published var finishIntent: CaptureIntent = .pipeline
+
+    /// Whether the keyboard cheat sheet is showing.
+    @Published var showsShortcutHelp: Bool = false
 
     // MARK: Selection
 
@@ -58,16 +66,30 @@ final class OverlayViewModel: ObservableObject {
     // MARK: Undo
 
     private var undoStack: [[Annotation]] = []
+    private var redoStack: [[Annotation]] = []
 
     func pushUndo() {
         undoStack.append(annotations)
+        // A fresh edit invalidates anything that was undone before it.
+        redoStack.removeAll()
         canUndo = true
+        canRedo = false
     }
 
     func undo() {
         guard let last = undoStack.popLast() else { return }
+        redoStack.append(annotations)
         annotations = last
         canUndo = !undoStack.isEmpty
+        canRedo = true
+    }
+
+    func redo() {
+        guard let next = redoStack.popLast() else { return }
+        undoStack.append(annotations)
+        annotations = next
+        canUndo = true
+        canRedo = !redoStack.isEmpty
     }
 
     func addAnnotation(_ ann: Annotation) {

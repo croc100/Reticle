@@ -20,6 +20,21 @@ All notable changes to Reticle are documented here.
 - Capture history records the uploaded link, destination and deletion link, with
   search and copy / open / re-upload actions
 
+### Usability
+- **Uploads panel** — every upload now has a row with live progress, cancel and
+  retry; the menu bar icon shows uploading / failed state and the Upload menu
+  carries the in-flight count. Modal alerts on upload failure are gone: problems
+  land in the panel and in a notification instead
+- Real byte-level **upload progress** for Imgur, S3 and custom HTTP destinations
+  (SFTP streams through curl and stays indeterminate)
+- **Single-key tool shortcuts** in the capture overlay and the editor, plus a
+  cheat sheet on `?`
+- **Redo** (`⇧⌘Z`) in both the overlay and the editor
+- `⌘C` / `⌘S` in the overlay finish straight to the clipboard or to a file,
+  overriding the configured destinations for that one capture
+- Clipboard history: configurable size, an on/off switch, and per-entry actions
+  — upload, pin to screen, OCR, save as PNG, open link, delete
+
 ### Utilities
 - **QR code** — generate from text or the clipboard, scan a screen region, or
   decode codes in every capture via the new "Scan QR / barcode" pipeline task

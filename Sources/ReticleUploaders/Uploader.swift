@@ -53,16 +53,29 @@ public protocol Uploader: Sendable {
     /// Name shown in menus, history entries and error messages.
     var displayName: String { get }
     /// Uploads arbitrary file bytes and returns the resulting links.
-    func upload(_ payload: UploadPayload) async throws -> UploadResult
+    /// - Parameter progress: called as bytes go out, where the destination can
+    ///   report it; destinations that cannot stay silent and the UI shows an
+    ///   indeterminate state.
+    func upload(_ payload: UploadPayload, progress: UploadProgressHandler?) async throws -> UploadResult
 }
 
 public extension Uploader {
+    /// Uploads without caring about progress.
+    func upload(_ payload: UploadPayload) async throws -> UploadResult {
+        try await upload(payload, progress: nil)
+    }
+
     /// Convenience: encodes a `CGImage` as PNG and uploads it.
-    func upload(_ image: CGImage, filename: String = "screenshot.png") async throws -> UploadResult {
+    func upload(
+        _ image: CGImage,
+        filename: String = "screenshot.png",
+        progress: UploadProgressHandler? = nil
+    ) async throws -> UploadResult {
         guard let data = ImageEncoding.pngData(from: image) else {
             throw UploadError.encodingFailed
         }
-        return try await upload(UploadPayload(data: data, filename: filename, contentType: "image/png"))
+        return try await upload(
+            UploadPayload(data: data, filename: filename, contentType: "image/png"), progress: progress)
     }
 }
 

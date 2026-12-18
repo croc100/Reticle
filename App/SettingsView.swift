@@ -34,6 +34,8 @@ struct SettingsView: View {
 // MARK: - General Tab
 
 private struct GeneralTab: View {
+    @Default(.clipboardHistoryEnabled) var clipboardHistoryEnabled
+    @Default(.clipboardHistoryLimit)   var clipboardHistoryLimit
     @Default(.captureSoundEnabled)  var soundEnabled
     @Default(.captureSoundName)     var soundName
     @Default(.captureDelay)         var captureDelay
@@ -73,6 +75,19 @@ private struct GeneralTab: View {
                         NSSound(named: new.isEmpty ? "Grab" : new)?.play()
                     }
                 }
+            }
+
+            Section("Clipboard History") {
+                Toggle("Watch the clipboard", isOn: $clipboardHistoryEnabled)
+                Text("Opens with ⌘⇧V. History lives in memory only — quitting Reticle clears it.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Stepper(
+                    "Keep \(clipboardHistoryLimit) items",
+                    value: $clipboardHistoryLimit, in: 10...200, step: 10)
+                    .disabled(!clipboardHistoryEnabled)
+                    .onChange(of: clipboardHistoryLimit) { _ in
+                        ClipboardHistoryManager.shared.applyLimit()
+                    }
             }
 
             Section("Capture Delay") {

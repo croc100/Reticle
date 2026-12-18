@@ -122,6 +122,8 @@ query parameters, headers, and the thumbnail and deletion links.
 | Upload whatever is on the clipboard (image, file, text) | ✅ |
 | Floating drop zone — drag anything onto it to upload | ✅ |
 | Link history: copy link, open link, open deletion link | ✅ |
+| Uploads panel — progress, cancel, retry (no modal alerts) | ✅ |
+| Menu bar icon reflects upload / failure state | ✅ |
 | Link format: plain URL · HTML · Markdown · BBCode | ✅ |
 
 ### Recording
@@ -140,7 +142,8 @@ query parameters, headers, and the thumbnail and deletion links.
 | Screen color picker (loupe + HEX copy) | ✅ |
 | QR code — generate from text, scan from a screen region | ✅ |
 | Searchable capture history (filename, link, destination) | ✅ |
-| Clipboard history (⌘⇧V, last 30 items) | ✅ |
+| Clipboard history (⌘⇧V, configurable size) | ✅ |
+| Clipboard entry → upload · pin · OCR · save · open link | ✅ |
 | OCR result panel | ✅ |
 | Workflow profiles (hotkey → capture mode → upload) | ✅ |
 | Customizable global hotkeys | ✅ |
@@ -260,11 +263,17 @@ Grant **Accessibility** permission for scroll capture and hotkey recording.
 | Key | Action |
 |---|---|
 | Drag or click window | Instant capture (ShareX-style) |
-| `⌘Z` | Undo last annotation |
+| `?` | Show the keyboard cheat sheet |
+| `V` `R` `E` `L` `A` `T` `P` `H` `B` `X` … | Switch tool without leaving the drag |
+| `⌘Z` / `⇧⌘Z` | Undo / redo |
+| `⌘C` | Finish — clipboard only |
+| `⌘S` | Finish — save to file only |
 | `Delete` / `Backspace` | Delete selected annotation |
 | `Return` / `Enter` | Finalize and capture |
 | `Escape` | Cancel |
 | `Shift` + drag | Constrain to square / 45° angle |
+
+Press `?` in the overlay for the full list — every tool has a single-key shortcut.
 
 ---
 

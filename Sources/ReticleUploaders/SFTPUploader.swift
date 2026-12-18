@@ -50,7 +50,12 @@ public struct SFTPUploader: Uploader, Sendable {
 
     // MARK: - Upload
 
-    public func upload(_ payload: UploadPayload) async throws -> UploadResult {
+    /// curl streams the file itself, so there is no byte-level progress to
+    /// report here; the UI shows an indeterminate state for SFTP.
+    public func upload(
+        _ payload: UploadPayload,
+        progress: UploadProgressHandler? = nil
+    ) async throws -> UploadResult {
         let ext = (payload.filename as NSString).pathExtension
         let filename = "reticle_\(Int(Date().timeIntervalSince1970)).\(ext.isEmpty ? "png" : ext.lowercased())"
 

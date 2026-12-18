@@ -65,7 +65,10 @@ final class CaptureCoordinator: ObservableObject {
             // Persist for Last Region
             Defaults[.lastCaptureRect] = StoredRect(sourceRect)
 
-            await finalize(image: image, sourceRect: sourceRect, scaleFactor: scale, profileDestinations: profileDestinations)
+            // ⌘C / ⌘S in the overlay override the destinations for this one capture.
+            let destinations = overlay.finishIntent.forcedDestinations ?? profileDestinations
+
+            await finalize(image: image, sourceRect: sourceRect, scaleFactor: scale, profileDestinations: destinations)
 
         } catch { showError(error) }
     }

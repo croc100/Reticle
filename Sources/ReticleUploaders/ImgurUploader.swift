@@ -19,7 +19,10 @@ public struct ImgurUploader: Uploader, Sendable {
     // swiftlint:disable:next force_unwrapping
     private static let endpoint = URL(string: "https://api.imgur.com/3/image")!
 
-    public func upload(_ payload: UploadPayload) async throws -> UploadResult {
+    public func upload(
+        _ payload: UploadPayload,
+        progress: UploadProgressHandler? = nil
+    ) async throws -> UploadResult {
         guard payload.isImage else {
             throw UploadError.unsupportedPayload("Imgur only accepts images — \(payload.filename) is not one.")
         }
@@ -30,7 +33,7 @@ public struct ImgurUploader: Uploader, Sendable {
 
         let boundary = "Boundary-\(UUID().uuidString)"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        request.httpBody = MultipartBody.build(
+        let body = MultipartBody.build(
             boundary: boundary,
             fields: [:],
             file: MultipartBody.File(
@@ -39,16 +42,7 @@ public struct ImgurUploader: Uploader, Sendable {
                 contentType: payload.contentType,
                 data: payload.data))
 
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch {
-            throw UploadError.networkError(underlying: error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw UploadError.networkError(underlying: URLError(.badServerResponse))
-        }
+        let (data, http) = try await UploadTransport.send(request, body: body, progress: progress)
         guard (200..<300).contains(http.statusCode) else {
             let body = String(data: data, encoding: .utf8) ?? ""
             throw UploadError.serverError(statusCode: http.statusCode, body: body)

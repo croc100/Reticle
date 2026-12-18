@@ -1,5 +1,7 @@
 import AppKit
 import Combine
+import Defaults
+import ReticleCore
 
 // MARK: - ClipboardItem
 
@@ -12,6 +14,12 @@ enum ClipboardItem: Identifiable {
         case .text(let s):   return "t-\(s.prefix(40))"
         case .image(let i):  return "i-\(ObjectIdentifier(i).hashValue)"
         }
+    }
+
+    /// The bitmap behind an image entry, for OCR, pinning and uploads.
+    var cgImage: CGImage? {
+        guard case .image(let image) = self else { return nil }
+        return image.cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
 
     var displayText: String {
@@ -34,7 +42,9 @@ final class ClipboardHistoryManager: ObservableObject {
 
     private var lastChangeCount: Int = NSPasteboard.general.changeCount
     private var timer: Timer?
-    private let maxItems = 30
+
+    /// Configurable in Settings → General; trimming applies immediately.
+    private var maxItems: Int { max(5, Defaults[.clipboardHistoryLimit]) }
 
     private init() { startPolling() }
 
@@ -50,6 +60,11 @@ final class ClipboardHistoryManager: ObservableObject {
 
     private func checkPasteboard() {
         let pb = NSPasteboard.general
+        guard Defaults[.clipboardHistoryEnabled] else {
+            // Still track the counter so re-enabling does not import a stale item.
+            lastChangeCount = pb.changeCount
+            return
+        }
         guard pb.changeCount != lastChangeCount else { return }
         lastChangeCount = pb.changeCount
 
@@ -86,4 +101,13 @@ final class ClipboardHistoryManager: ObservableObject {
     }
 
     func clear() { items.removeAll() }
+
+    func remove(_ item: ClipboardItem) {
+        items.removeAll { $0.id == item.id }
+    }
+
+    /// Drops entries over the configured limit — called when the limit changes.
+    func applyLimit() {
+        if items.count > maxItems { items = Array(items.prefix(maxItems)) }
+    }
 }

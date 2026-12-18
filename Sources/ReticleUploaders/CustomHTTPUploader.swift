@@ -123,20 +123,16 @@ public struct CustomHTTPUploader: Uploader, Sendable {
 
     // MARK: - Uploader
 
-    public func upload(_ payload: UploadPayload) async throws -> UploadResult {
+    public func upload(
+        _ payload: UploadPayload,
+        progress: UploadProgressHandler? = nil
+    ) async throws -> UploadResult {
         let filename = config.filename.isEmpty ? payload.filename : config.filename
-        let request = try buildRequest(payload: payload, filename: filename)
+        var request = try buildRequest(payload: payload, filename: filename)
+        let body = request.httpBody ?? Data()
+        request.httpBody = nil
 
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch {
-            throw UploadError.networkError(underlying: error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw UploadError.networkError(underlying: URLError(.badServerResponse))
-        }
+        let (data, http) = try await UploadTransport.send(request, body: body, progress: progress)
 
         let context = ResponseTemplate.Context(
             body: data, headers: Self.headerFields(of: http), filename: filename)
