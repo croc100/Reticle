@@ -23,11 +23,14 @@ public actor DisplayProvider {
 
     /// Returns the display whose frame has the largest intersection with `rect`.
     /// Falls back to the primary display if no intersection is found.
+    ///
+    /// `rect` is in AppKit coordinates (bottom-left origin), like every rect Reticle
+    /// stores, so it is compared against `appKitFrame`, not the Quartz-space `frame`.
     public func display(for rect: CGRect) async throws -> SCDisplay {
         let (displays, _) = try await fetchContent()
         guard !displays.isEmpty else { throw CaptureError.noMatchingContent }
         return displays.max { a, b in
-            a.frame.intersection(rect).area < b.frame.intersection(rect).area
+            a.appKitFrame.intersection(rect).area < b.appKitFrame.intersection(rect).area
         } ?? displays[0]
     }
 
@@ -53,13 +56,10 @@ public actor DisplayProvider {
 public extension SCDisplay {
     /// The backing scale factor (1.0 or 2.0) by correlating displayID with NSScreen.
     var backingScaleFactor: CGFloat {
-        NSScreen.screens.first {
-            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID)
-                == displayID
-        }?.backingScaleFactor ?? 2.0
+        ScreenGeometry.screen(for: displayID)?.backingScaleFactor ?? 2.0
     }
 }
 
 private extension CGRect {
-    var area: CGFloat { width * height }
+    var area: CGFloat { isNull ? 0 : width * height }
 }

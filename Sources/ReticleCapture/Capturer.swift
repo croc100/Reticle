@@ -51,12 +51,10 @@ public actor Capturer {
 
     private func captureWindow(windowID: CGWindowID) async throws -> Screenshot {
         let window = try await provider.window(withID: windowID)
-        let scale = CGFloat(window.owningApplication.map { _ in CGMainDisplayID() }
-            .flatMap { id in
-                NSScreen.screens.first {
-                    ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == id
-                }
-            }?.backingScaleFactor ?? 2.0)
+        let frame = window.appKitFrame
+        // Use the scale of the display the window is (mostly) on, so a window on a
+        // 1x external monitor is not captured at 2x and vice versa.
+        let scale = ScreenGeometry.screen(containing: frame)?.backingScaleFactor ?? 2.0
 
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let config = baseConfig()
@@ -64,7 +62,7 @@ public actor Capturer {
         config.height = Int(window.frame.height * scale)
 
         let image = try await singleFrameCapture(filter: filter, config: config)
-        return Screenshot(image: image, sourceRect: window.frame, scaleFactor: scale)
+        return Screenshot(image: image, sourceRect: frame, scaleFactor: scale)
     }
 
     // MARK: - Full screen
@@ -73,7 +71,7 @@ public actor Capturer {
         let display = try await provider.display(withID: displayID)
         let scale = display.backingScaleFactor
         let image = try await streamCapture(display: display)
-        return Screenshot(image: image, sourceRect: display.frame, scaleFactor: scale)
+        return Screenshot(image: image, sourceRect: display.appKitFrame, scaleFactor: scale)
     }
 
     // MARK: - SCStream helpers
@@ -85,8 +83,11 @@ public actor Capturer {
             exceptingWindows: []
         )
         let config = baseConfig()
-        config.width = display.width
-        config.height = display.height
+        // SCDisplay.width/height are in points. Asking SCK for that many pixels gives a
+        // half-resolution image on Retina displays, so request the backing pixel size.
+        let scale = display.backingScaleFactor
+        config.width = Int((CGFloat(display.width) * scale).rounded())
+        config.height = Int((CGFloat(display.height) * scale).rounded())
         return try await singleFrameCapture(filter: filter, config: config)
     }
 
@@ -130,7 +131,7 @@ public actor Capturer {
     /// Crops a full-display CGImage to the requested screen rect.
     ///
     /// Coordinate spaces:
-    /// - `rect` and `display.frame` use AppKit screen coords: origin bottom-left, points.
+    /// - `rect` and `display.appKitFrame` use AppKit screen coords: origin bottom-left, points.
     /// - `CGImage` origin is top-left, pixels.
     private func crop(
         image: CGImage,
@@ -138,19 +139,27 @@ public actor Capturer {
         display: SCDisplay,
         scale: CGFloat
     ) throws -> CGImage {
+        // `display.frame` is Quartz space; `rect` is AppKit space. Use the AppKit frame
+        // so the subtraction below is between rects in the same space.
+        let displayFrame = display.appKitFrame
+
         // Translate rect into display-local coordinates (still bottom-left origin).
-        let localX = rect.minX - display.frame.minX
-        let localY = rect.minY - display.frame.minY
+        let localX = rect.minX - displayFrame.minX
+        let localY = rect.minY - displayFrame.minY
 
         // Flip Y to match CGImage's top-left origin.
-        let flippedY = display.frame.height - localY - rect.height
+        let flippedY = displayFrame.height - localY - rect.height
 
+        // Map points → pixels with the image's real ratio rather than the nominal
+        // backing scale, so "More Space"-style scaled modes still crop exactly.
+        let sx = displayFrame.width > 0 ? CGFloat(image.width) / displayFrame.width : scale
+        let sy = displayFrame.height > 0 ? CGFloat(image.height) / displayFrame.height : scale
         let pixelRect = CGRect(
-            x: localX * scale,
-            y: flippedY * scale,
-            width: rect.width * scale,
-            height: rect.height * scale
-        )
+            x: localX * sx,
+            y: flippedY * sy,
+            width: rect.width * sx,
+            height: rect.height * sy
+        ).integral
         guard let cropped = image.cropping(to: pixelRect) else {
             throw CaptureError.invalidFrame
         }
