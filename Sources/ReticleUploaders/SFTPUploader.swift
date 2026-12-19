@@ -12,6 +12,11 @@ import UniformTypeIdentifiers
 /// Authentication precedence:
 /// 1. Private key file (if `config.privateKeyPath` is non-empty)
 /// 2. Password via `.netrc` (if `config.password` is non-empty)
+///
+/// The server's host key is always verified: against `config.hostKeySHA256` when
+/// set, otherwise against `~/.ssh/known_hosts` (curl's default without `--insecure`).
+/// Skipping the check would let anyone on the network path pose as the server and
+/// collect the password.
 public struct SFTPUploader: Uploader, Sendable {
 
     public struct Config: Sendable {
@@ -31,14 +36,26 @@ public struct SFTPUploader: Uploader, Sendable {
         /// Base URL prepended to the filename to form the public link,
         /// e.g. "https://cdn.example.com/screenshots/".
         public var publicBaseURL: String
+        /// Base64 SHA256 fingerprint of the server's host key, without the
+        /// "SHA256:" prefix. Empty = verify against ~/.ssh/known_hosts.
+        public var hostKeySHA256: String
 
         public init(host: String, port: Int = 22, username: String, password: String = "",
                     privateKeyPath: String = "", remotePath: String = "/",
-                    publicBaseURL: String = "") {
+                    publicBaseURL: String = "", hostKeySHA256: String = "") {
             self.host = host; self.port = port; self.username = username
             self.password = password; self.privateKeyPath = privateKeyPath
             self.remotePath = remotePath.hasSuffix("/") ? remotePath : remotePath + "/"
             self.publicBaseURL = publicBaseURL.hasSuffix("/") ? publicBaseURL : publicBaseURL + "/"
+            self.hostKeySHA256 = Self.normalizeFingerprint(hostKeySHA256)
+        }
+
+        /// Accepts "SHA256:abc…", "abc…" or "abc…=" and returns the bare base64.
+        public static func normalizeFingerprint(_ raw: String) -> String {
+            var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if value.uppercased().hasPrefix("SHA256:") { value = String(value.dropFirst(7)) }
+            while value.hasSuffix("=") { value.removeLast() }
+            return value
         }
     }
 
@@ -72,19 +89,14 @@ public struct SFTPUploader: Uploader, Sendable {
 
         // 3. Build curl arguments.
         let remoteURL = "sftp://\(config.username)@\(config.host):\(config.port)\(config.remotePath)\(filename)"
-        var args = [
-            "--upload-file", tmpImage.path,
-            "--insecure",      // accept unknown host keys; the user should manage known_hosts separately
-            "--silent",
-            "--show-error",
-            remoteURL,
-        ]
+        var args = ["--upload-file", tmpImage.path, "--silent", "--show-error", remoteURL]
+        appendHostKeyArgs(to: &args)
         appendAuthArgs(to: &args, netrcURL: netrcURL)
 
         // 4. Run curl.
         let output = try await runProcess("/usr/bin/curl", arguments: args)
         if !output.errorOutput.isEmpty {
-            throw SFTPError.transferFailed(output.errorOutput)
+            throw SFTPError.from(curlError: output.errorOutput, host: config.host)
         }
 
         // 5. Return the public URL.
@@ -104,12 +116,13 @@ public struct SFTPUploader: Uploader, Sendable {
         defer { if let u = netrcURL { try? FileManager.default.removeItem(at: u) } }
 
         let remote = "sftp://\(config.username)@\(config.host):\(config.port)\(config.remotePath)"
-        var args = ["--list-only", "--insecure", "--silent", "--show-error", remote]
+        var args = ["--list-only", "--silent", "--show-error", remote]
+        appendHostKeyArgs(to: &args)
         appendAuthArgs(to: &args, netrcURL: netrcURL)
 
         let output = try await runProcess("/usr/bin/curl", arguments: args)
         if !output.errorOutput.isEmpty {
-            throw SFTPError.transferFailed(output.errorOutput)
+            throw SFTPError.from(curlError: output.errorOutput, host: config.host)
         }
     }
 
@@ -126,6 +139,14 @@ public struct SFTPUploader: Uploader, Sendable {
                 attributes: [.posixPermissions: NSNumber(value: Int16(0o600))])
         else { throw SFTPError.transferFailed("Failed to write credentials file") }
         return url
+    }
+
+    /// Pins the host key when a fingerprint is configured. Without one curl checks
+    /// ~/.ssh/known_hosts and refuses unknown or changed keys.
+    func appendHostKeyArgs(to args: inout [String]) {
+        if !config.hostKeySHA256.isEmpty {
+            args += ["--hostpubsha256", config.hostKeySHA256]
+        }
     }
 
     private func appendAuthArgs(to args: inout [String], netrcURL: URL?) {
@@ -171,12 +192,29 @@ public enum SFTPError: Error, LocalizedError {
     case imageEncodingFailed
     case transferFailed(String)
     case invalidPublicURL(String)
+    case hostKeyNotTrusted(host: String, detail: String)
+
+    /// curl reports a rejected host key as error 60 ("SSL peer certificate or
+    /// SSH remote key was not OK") or with a known_hosts / fingerprint message.
+    static func from(curlError: String, host: String) -> SFTPError {
+        let lower = curlError.lowercased()
+        let hostKeyMarkers = ["(60)", "remote key", "host key", "known_hosts", "known hosts", "fingerprint"]
+        if hostKeyMarkers.contains { lower.contains($0) } {
+            return .hostKeyNotTrusted(host: host, detail: curlError)
+        }
+        return .transferFailed(curlError)
+    }
 
     public var errorDescription: String? {
         switch self {
         case .imageEncodingFailed:      return "Failed to encode image as PNG for SFTP upload."
         case .transferFailed(let msg):  return "SFTP transfer failed: \(msg)"
         case .invalidPublicURL(let u):  return "Could not form a valid URL from: \(u)"
+        case .hostKeyNotTrusted(let host, _):
+            return "Reticle could not verify the SFTP server \(host): its host key is not in "
+                + "~/.ssh/known_hosts or does not match the fingerprint in Settings. For a new server, "
+                + "connect once with `ssh` in Terminal or paste its SHA256 fingerprint in Settings → Pipeline. "
+                + "If the key changed unexpectedly, someone may be impersonating the server."
         }
     }
 }

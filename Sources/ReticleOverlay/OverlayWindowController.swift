@@ -239,6 +239,7 @@ public final class OverlayWindowController {
         windows.removeAll()
         editorWindow?.orderOut(nil)
         editorWindow = nil
+        overlayViews.forEach { $0.stopAnimations() }
         overlayViews.removeAll()
         toolbarHostingView = nil
         NSCursor.arrow.set()

@@ -68,6 +68,10 @@ final class ClipboardHistoryManager: ObservableObject {
         guard pb.changeCount != lastChangeCount else { return }
         lastChangeCount = pb.changeCount
 
+        // Skip passwords and other contents that password managers mark as
+        // concealed or transient.
+        if ClipboardPrivacy.shouldIgnore(types: pb.types) { return }
+
         if let str = pb.string(forType: .string), !str.isEmpty {
             push(.text(str))
         } else if let data = pb.data(forType: .tiff),

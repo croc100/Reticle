@@ -16,6 +16,8 @@ struct SettingsView: View {
                 .tabItem { Label("General",   systemImage: "gearshape") }
             HotkeysTab()
                 .tabItem { Label("Hotkeys",   systemImage: "keyboard") }
+            RegionCaptureTab()
+                .tabItem { Label("Region Capture", systemImage: "viewfinder") }
             OutputTab()
                 .tabItem { Label("Output",    systemImage: "square.and.arrow.down") }
             PipelineTab()
@@ -27,7 +29,7 @@ struct SettingsView: View {
             WorkflowsTab()
                 .tabItem { Label("Workflows", systemImage: "flowchart") }
         }
-        .frame(width: 580, height: 440)
+        .frame(width: 660, height: 460)
     }
 }
 
@@ -146,6 +148,65 @@ private struct GeneralTab: View {
     }
 }
 
+// MARK: - Region Capture Tab
+
+/// The overlay's look and feel, named and laid out like ShareX's
+/// Task settings → Region capture, so ShareX users find the same switches.
+private struct RegionCaptureTab: View {
+    @Default(.regionDimStrength)         var dimStrength
+    @Default(.regionShowScreenCrosshair) var showScreenCrosshair
+    @Default(.regionShowMagnifier)       var showMagnifier
+    @Default(.regionSquareMagnifier)     var squareMagnifier
+    @Default(.regionMagnifierPixelCount) var magnifierPixelCount
+    @Default(.regionMagnifierPixelSize)  var magnifierPixelSize
+    @Default(.regionShowInfo)            var showInfo
+    @Default(.regionDetectWindows)       var detectWindows
+    @Default(.regionAnimatedBorder)      var animatedBorder
+
+    var body: some View {
+        Form {
+            Section("Screen") {
+                LabeledContent("Background dim") {
+                    HStack {
+                        Slider(value: $dimStrength, in: 0...0.9, step: 0.05)
+                        Text("\(Int((dimStrength * 100).rounded()))%")
+                            .monospacedDigit().frame(width: 40, alignment: .trailing)
+                    }
+                }
+                Toggle("Show screen-wide crosshair", isOn: $showScreenCrosshair)
+                Toggle("Animated selection border", isOn: $animatedBorder)
+            }
+
+            Section("Magnifier") {
+                Toggle("Show magnifier", isOn: $showMagnifier)
+                if showMagnifier {
+                    Toggle("Square magnifier", isOn: $squareMagnifier)
+                    Stepper(value: $magnifierPixelCount, in: 5...31, step: 2) {
+                        Text("Pixel count: \(magnifierPixelCount)")
+                    }
+                    Stepper(value: $magnifierPixelSize, in: 3...20) {
+                        Text("Pixel size: \(magnifierPixelSize)")
+                    }
+                }
+                Toggle("Show position, size and colour info", isOn: $showInfo)
+            }
+
+            Section("Selection") {
+                Toggle("Detect windows (click to capture the window under the cursor)", isOn: $detectWindows)
+                Text("Drag to select · Click a window to capture it · Arrow keys move the cursor by 1 px "
+                     + "(⇧ for 10) · Right-click drops the selection, or cancels · Esc cancels")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Button("Reset to ShareX defaults") { RegionCaptureOptions.resetToShareXDefaults() }
+            }
+        }
+        .formStyle(.grouped)
+        .padding()
+    }
+}
+
 // MARK: - Hotkeys Tab
 
 private struct HotkeysTab: View {
@@ -243,7 +304,8 @@ private struct PipelineTab: View {
     @Default(.s3Bucket)            var s3Bucket
     @Default(.s3Region)            var s3Region
     @Default(.s3AccessKeyID)       var s3AccessKeyID
-    @Default(.s3SecretAccessKey)   var s3SecretAccessKey
+    // Credentials are loaded from the keychain in onAppear, never from UserDefaults.
+    @State private var s3SecretAccessKey = ""
     @Default(.s3KeyPrefix)         var s3KeyPrefix
     @Default(.s3PublicURLTemplate) var s3PublicURLTemplate
     @Default(.s3PathStyle)         var s3PathStyle
@@ -254,7 +316,7 @@ private struct PipelineTab: View {
 
     @State private var sftpTestState: ConnectionTestState = .idle
     @State private var s3TestState:   ConnectionTestState = .idle
-    @Default(.customHTTPHeadersRaw)   var customHTTPHeadersRaw
+    @State private var customHTTPHeadersRaw = ""
     @Default(.watermarkText)          var watermarkText
     @Default(.watermarkPosition)      var watermarkPosition
     @Default(.watermarkFontSize)      var watermarkFontSize
@@ -269,10 +331,12 @@ private struct PipelineTab: View {
     @Default(.sftpHost)               var sftpHost
     @Default(.sftpPort)               var sftpPort
     @Default(.sftpUsername)           var sftpUsername
-    @Default(.sftpPassword)           var sftpPassword
+    @State private var sftpPassword = ""
+    @State private var keychainError: String?
     @Default(.sftpPrivateKeyPath)     var sftpPrivateKeyPath
     @Default(.sftpRemotePath)         var sftpRemotePath
     @Default(.sftpPublicURL)          var sftpPublicURL
+    @Default(.sftpHostKeySHA256)      var sftpHostKeySHA256
     @Default(.uploadLinkFormat)       var uploadLinkFormat
 
     private let outputTasks: [AfterCaptureOption]    = [.copyToClipboard, .saveToFile,
@@ -363,6 +427,7 @@ private struct PipelineTab: View {
                     LabeledContent("Password") {
                         SecureField("Leave blank for key auth", text: $sftpPassword)
                             .textFieldStyle(.roundedBorder)
+                            .onChange(of: sftpPassword) { saveSecret($0, for: .sftpPassword) }
                     }
                     LabeledContent("Private key") {
                         HStack {
@@ -389,13 +454,18 @@ private struct PipelineTab: View {
                         TextField("https://cdn.example.com/screenshots/  (for the clipboard link)", text: $sftpPublicURL)
                             .textFieldStyle(.roundedBorder)
                     }
+                    LabeledContent("Host key") {
+                        TextField("SHA256:…  (optional — empty uses ~/.ssh/known_hosts)", text: $sftpHostKeySHA256)
+                            .textFieldStyle(.roundedBorder)
+                            .fontDesign(.monospaced)
+                    }
                     HStack {
                         Button("Test Connection") {
                             sftpTestState = .testing
                             let cfg = SFTPUploader.Config(
                                 host: sftpHost, port: sftpPort, username: sftpUsername,
                                 password: sftpPassword, privateKeyPath: sftpPrivateKeyPath,
-                                remotePath: sftpRemotePath)
+                                remotePath: sftpRemotePath, hostKeySHA256: sftpHostKeySHA256)
                             Task {
                                 do {
                                     try await SFTPUploader(config: cfg).testConnection()
@@ -408,8 +478,14 @@ private struct PipelineTab: View {
                         .disabled(sftpHost.isEmpty || sftpUsername.isEmpty || sftpTestState == .testing)
                         ConnectionTestBadge(state: sftpTestState)
                     }
-                    Text("Uploads via curl (requires the server's host key to be in ~/.ssh/known_hosts). Password or private key must be set.")
+                    Text("Reticle checks the server's host key before sending anything. Either connect once with "
+                         + "ssh in Terminal so the server is in ~/.ssh/known_hosts, or paste the server's SHA256 "
+                         + "host key fingerprint above. Password or private key must be set; "
+                         + "the password is stored in your login keychain.")
                         .font(.caption).foregroundStyle(.secondary)
+                    if let keychainError {
+                        Text(keychainError).font(.caption).foregroundStyle(.red)
+                    }
                 } header: { Text("SFTP Settings") }
             }
 
@@ -431,6 +507,7 @@ private struct PipelineTab: View {
                     LabeledContent("Secret Access Key") {
                         SecureField("••••••••", text: $s3SecretAccessKey)
                             .textFieldStyle(.roundedBorder)
+                            .onChange(of: s3SecretAccessKey) { saveSecret($0, for: .s3SecretAccessKey) }
                     }
                     LabeledContent("Key Prefix") {
                         TextField("screenshots/  (optional)", text: $s3KeyPrefix)
@@ -461,8 +538,11 @@ private struct PipelineTab: View {
                         .disabled(s3Bucket.isEmpty || s3AccessKeyID.isEmpty || s3TestState == .testing)
                         ConnectionTestBadge(state: s3TestState)
                     }
-                    Text("Needs s3:PutObject permission. Leave Public URL blank to use the default S3 HTTPS URL.")
+                    Text("Needs s3:PutObject permission. Leave Public URL blank to use the default S3 HTTPS URL. The secret key is stored in your login keychain.")
                         .font(.caption).foregroundStyle(.secondary)
+                    if let keychainError {
+                        Text(keychainError).font(.caption).foregroundStyle(.red)
+                    }
                 } header: { Text("Amazon S3 Settings") }
             }
 
@@ -498,6 +578,9 @@ private struct PipelineTab: View {
                             .font(.system(.caption, design: .monospaced))
                             .frame(minHeight: 60, maxHeight: 100)
                             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(nsColor: .separatorColor)))
+                            .onChange(of: customHTTPHeadersRaw) { saveSecret($0, for: .customHTTPHeaders) }
+                        Text("Stored in your login keychain, since headers usually carry API keys.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     Text("Leave File field empty to send a raw PNG body instead of multipart form-data.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -650,6 +733,20 @@ private struct PipelineTab: View {
         }
         .formStyle(.grouped)
         .padding()
+        .onAppear {
+            s3SecretAccessKey = Secrets.get(.s3SecretAccessKey)
+            sftpPassword = Secrets.get(.sftpPassword)
+            customHTTPHeadersRaw = Secrets.get(.customHTTPHeaders)
+        }
+    }
+
+    private func saveSecret(_ value: String, for key: SecretKey) {
+        do {
+            try Secrets.set(value, for: key)
+            keychainError = nil
+        } catch {
+            keychainError = error.localizedDescription
+        }
     }
 }
 
@@ -1587,8 +1684,11 @@ private struct CustomUploaderSection: View {
         do {
             let config = try ShareXUploaderConfig.parse(json: json)
             let name = config.name.isEmpty ? fallbackName : config.name
+            // The JSON carries the destination's API keys, so it goes to the keychain.
+            let stored = try Secrets.storeUploader(name: name, json: json)
+            let replaced = uploaders.filter { $0.name == name }
+            replaced.forEach { Secrets.removeUploader(id: $0.id) }
             var updated = uploaders.filter { $0.name != name }
-            let stored = StoredCustomUploader(name: name, json: json)
             updated.append(stored)
             uploaders = updated
             activeID = stored.id.uuidString
@@ -1600,6 +1700,7 @@ private struct CustomUploaderSection: View {
 
     private func remove(_ id: UUID) {
         uploaders.removeAll { $0.id == id }
+        Secrets.removeUploader(id: id)
         if activeID == id.uuidString { activeID = "" }
     }
 }

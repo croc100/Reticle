@@ -102,7 +102,7 @@ public extension Defaults.Keys {
     static let s3Bucket            = Key<String>("s3Bucket",            default: "")
     static let s3Region            = Key<String>("s3Region",            default: "us-east-1")
     static let s3AccessKeyID       = Key<String>("s3AccessKeyID",       default: "")
-    static let s3SecretAccessKey   = Key<String>("s3SecretAccessKey",   default: "")
+    // The secret access key lives in the keychain — see Secrets / SecretKey.s3SecretAccessKey.
     static let s3KeyPrefix         = Key<String>("s3KeyPrefix",         default: "")
     static let s3PublicURLTemplate = Key<String>("s3PublicURLTemplate", default: "")
     static let s3PathStyle         = Key<Bool>("s3PathStyle",           default: false)
@@ -113,8 +113,7 @@ public extension Defaults.Keys {
     static let customHTTPURL             = Key<String>("customHTTPURL",             default: "")
     static let customHTTPFileField       = Key<String>("customHTTPFileField",       default: "file")
     static let customHTTPResponsePath    = Key<String>("customHTTPResponsePath",    default: "")
-    /// Newline-separated "Key: Value" pairs.
-    static let customHTTPHeadersRaw      = Key<String>("customHTTPHeadersRaw",      default: "")
+    // Headers ("Key: Value" per line) live in the keychain — see SecretKey.customHTTPHeaders.
 
     // MARK: Custom Uploaders (ShareX .sxcu)
 
@@ -182,12 +181,15 @@ public extension Defaults.Keys {
     static let sftpHost           = Key<String>("sftpHost",           default: "")
     static let sftpPort           = Key<Int>("sftpPort",               default: 22)
     static let sftpUsername       = Key<String>("sftpUsername",        default: "")
-    static let sftpPassword       = Key<String>("sftpPassword",        default: "")
+    // The password lives in the keychain — see Secrets / SecretKey.sftpPassword.
     static let sftpPrivateKeyPath = Key<String>("sftpPrivateKeyPath",  default: "")
     /// Remote directory to upload into, e.g. "/var/www/screenshots/".
     static let sftpRemotePath     = Key<String>("sftpRemotePath",      default: "/")
     /// Base URL to prepend to the filename for the public link, e.g. "https://cdn.example.com/screenshots/".
     static let sftpPublicURL      = Key<String>("sftpPublicURL",       default: "")
+    /// Optional SHA256 fingerprint of the server's host key ("SHA256:…" as printed by
+    /// `ssh-keygen -lf`). Empty = verify against ~/.ssh/known_hosts.
+    static let sftpHostKeySHA256  = Key<String>("sftpHostKeySHA256",   default: "")
 
     // MARK: Output Format
 
@@ -277,7 +279,8 @@ public enum AutoCaptureMode: String, CaseIterable, Codable, Sendable, Defaults.S
 public struct StoredCustomUploader: Identifiable, Codable, Sendable, Defaults.Serializable {
     public let id: UUID
     public var name: String
-    /// Raw ShareX custom-uploader JSON.
+    /// Raw ShareX custom-uploader JSON. Empty once the JSON has been moved to
+    /// the keychain (it holds API keys); read it with `Secrets.uploaderJSON(for:)`.
     public var json: String
 
     public init(id: UUID = UUID(), name: String, json: String) {
