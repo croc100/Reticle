@@ -99,7 +99,8 @@ final class UploadService {
             password: Secrets.get(.sftpPassword),
             privateKeyPath: Defaults[.sftpPrivateKeyPath],
             remotePath: Defaults[.sftpRemotePath],
-            publicBaseURL: Defaults[.sftpPublicURL]))
+            publicBaseURL: Defaults[.sftpPublicURL],
+            hostKeySHA256: Defaults[.sftpHostKeySHA256]))
     }
 
     /// The selected `.sxcu` destination, or the manual Custom HTTP fields when
@@ -108,7 +109,7 @@ final class UploadService {
         let activeID = Defaults[.activeCustomUploaderID]
         if !activeID.isEmpty,
            let stored = Defaults[.customUploaders].first(where: { $0.id.uuidString == activeID }) {
-            var config = try ShareXUploaderConfig.parse(json: stored.json)
+            var config = try ShareXUploaderConfig.parse(json: Secrets.uploaderJSON(for: stored))
             if !stored.name.isEmpty { config.name = stored.name }
             return CustomHTTPUploader(config: config)
         }
@@ -120,7 +121,7 @@ final class UploadService {
             url: endpoint,
             fileFormField: Defaults[.customHTTPFileField],
             responseURLPath: Defaults[.customHTTPResponsePath],
-            headers: Self.parseHeaders(Defaults[.customHTTPHeadersRaw])))
+            headers: Self.parseHeaders(Secrets.get(.customHTTPHeaders))))
     }
 
     /// Newline-separated "Key: Value" pairs as typed in Settings.

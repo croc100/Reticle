@@ -316,7 +316,7 @@ private struct PipelineTab: View {
 
     @State private var sftpTestState: ConnectionTestState = .idle
     @State private var s3TestState:   ConnectionTestState = .idle
-    @Default(.customHTTPHeadersRaw)   var customHTTPHeadersRaw
+    @State private var customHTTPHeadersRaw = ""
     @Default(.watermarkText)          var watermarkText
     @Default(.watermarkPosition)      var watermarkPosition
     @Default(.watermarkFontSize)      var watermarkFontSize
@@ -336,6 +336,7 @@ private struct PipelineTab: View {
     @Default(.sftpPrivateKeyPath)     var sftpPrivateKeyPath
     @Default(.sftpRemotePath)         var sftpRemotePath
     @Default(.sftpPublicURL)          var sftpPublicURL
+    @Default(.sftpHostKeySHA256)      var sftpHostKeySHA256
     @Default(.uploadLinkFormat)       var uploadLinkFormat
 
     private let outputTasks: [AfterCaptureOption]    = [.copyToClipboard, .saveToFile,
@@ -453,13 +454,18 @@ private struct PipelineTab: View {
                         TextField("https://cdn.example.com/screenshots/  (for the clipboard link)", text: $sftpPublicURL)
                             .textFieldStyle(.roundedBorder)
                     }
+                    LabeledContent("Host key") {
+                        TextField("SHA256:…  (optional — empty uses ~/.ssh/known_hosts)", text: $sftpHostKeySHA256)
+                            .textFieldStyle(.roundedBorder)
+                            .fontDesign(.monospaced)
+                    }
                     HStack {
                         Button("Test Connection") {
                             sftpTestState = .testing
                             let cfg = SFTPUploader.Config(
                                 host: sftpHost, port: sftpPort, username: sftpUsername,
                                 password: sftpPassword, privateKeyPath: sftpPrivateKeyPath,
-                                remotePath: sftpRemotePath)
+                                remotePath: sftpRemotePath, hostKeySHA256: sftpHostKeySHA256)
                             Task {
                                 do {
                                     try await SFTPUploader(config: cfg).testConnection()
@@ -472,7 +478,10 @@ private struct PipelineTab: View {
                         .disabled(sftpHost.isEmpty || sftpUsername.isEmpty || sftpTestState == .testing)
                         ConnectionTestBadge(state: sftpTestState)
                     }
-                    Text("Uploads via curl (requires the server's host key to be in ~/.ssh/known_hosts). Password or private key must be set. The password is stored in your login keychain.")
+                    Text("Reticle checks the server's host key before sending anything. Either connect once with "
+                         + "ssh in Terminal so the server is in ~/.ssh/known_hosts, or paste the server's SHA256 "
+                         + "host key fingerprint above. Password or private key must be set; "
+                         + "the password is stored in your login keychain.")
                         .font(.caption).foregroundStyle(.secondary)
                     if let keychainError {
                         Text(keychainError).font(.caption).foregroundStyle(.red)
@@ -569,6 +578,9 @@ private struct PipelineTab: View {
                             .font(.system(.caption, design: .monospaced))
                             .frame(minHeight: 60, maxHeight: 100)
                             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(nsColor: .separatorColor)))
+                            .onChange(of: customHTTPHeadersRaw) { saveSecret($0, for: .customHTTPHeaders) }
+                        Text("Stored in your login keychain, since headers usually carry API keys.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     Text("Leave File field empty to send a raw PNG body instead of multipart form-data.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -724,6 +736,7 @@ private struct PipelineTab: View {
         .onAppear {
             s3SecretAccessKey = Secrets.get(.s3SecretAccessKey)
             sftpPassword = Secrets.get(.sftpPassword)
+            customHTTPHeadersRaw = Secrets.get(.customHTTPHeaders)
         }
     }
 
@@ -1671,8 +1684,11 @@ private struct CustomUploaderSection: View {
         do {
             let config = try ShareXUploaderConfig.parse(json: json)
             let name = config.name.isEmpty ? fallbackName : config.name
+            // The JSON carries the destination's API keys, so it goes to the keychain.
+            let stored = try Secrets.storeUploader(name: name, json: json)
+            let replaced = uploaders.filter { $0.name == name }
+            replaced.forEach { Secrets.removeUploader(id: $0.id) }
             var updated = uploaders.filter { $0.name != name }
-            let stored = StoredCustomUploader(name: name, json: json)
             updated.append(stored)
             uploaders = updated
             activeID = stored.id.uuidString
@@ -1684,6 +1700,7 @@ private struct CustomUploaderSection: View {
 
     private func remove(_ id: UUID) {
         uploaders.removeAll { $0.id == id }
+        Secrets.removeUploader(id: id)
         if activeID == id.uuidString { activeID = "" }
     }
 }

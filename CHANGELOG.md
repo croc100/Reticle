@@ -100,6 +100,8 @@ All notable changes to Reticle are documented here.
 
 - The S3 secret access key and the SFTP password are now stored in the login keychain instead of plaintext preferences. Existing values are moved on first launch and removed from preferences.
 - Clipboard history no longer records items that password managers mark as concealed or transient (nspasteboard.org markers, including 1Password's).
+- Custom uploader configs (`.sxcu`, which carry API keys in headers, arguments or the URL) and the manual Custom HTTP headers are now kept in the login keychain too, and moved there on first launch.
+- SFTP uploads verify the server's host key. Reticle no longer passes `--insecure` to curl: the server must be in `~/.ssh/known_hosts`, or its SHA256 fingerprint can be pinned in Settings → Pipeline. **Existing setups whose server is not in known_hosts will need one of the two.**
 
 ---
 
