@@ -95,6 +95,10 @@ All notable changes to Reticle are documented here.
   first one stuck on screen. Further presses are now ignored until the capture finishes.
 - A missing Screen Recording permission now shows what to turn on and offers to relaunch,
   instead of a generic "Capture failed".
+- "Open System Settings" now asks macOS for Screen Recording access first, so Reticle is in the
+  list to turn on. Onboarding offers a relaunch and continues where it left off, and no longer
+  triggers the system dialog before the permission page. The same page replaces the permission
+  alerts, which kept macOS from quitting and reopening Reticle.
 
 ### Security
 

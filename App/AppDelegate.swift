@@ -33,8 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 첫 실행이면 온보딩, 아니면 권한 체크
         if !UserDefaults.standard.bool(forKey: "onboardingCompleted") {
             OnboardingWindowController.shared.showIfNeeded()
-        } else {
-            Task { await checkScreenRecordingPermission() }
+        } else if !PermissionChecker.isGranted {
+            OnboardingWindowController.shared.showPermissionStep()
         }
     }
 
@@ -67,27 +67,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
         }
         return true
-    }
-
-    // MARK: - Private
-
-    private func checkScreenRecordingPermission() async {
-        guard !(await PermissionChecker.hasPermission()) else { return }
-
-        let alert = NSAlert()
-        alert.messageText = "Screen Recording Permission Required"
-        alert.informativeText = """
-            Reticle needs Screen Recording access to take screenshots.
-
-            Grant access in System Settings → Privacy & Security → Screen Recording, \
-            then relaunch the app.
-            """
-        alert.addButton(withTitle: "Open System Settings")
-        alert.addButton(withTitle: "Later")
-
-        if alert.runModal() == .alertFirstButtonReturn,
-           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
-        }
     }
 }
