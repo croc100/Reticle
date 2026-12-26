@@ -37,16 +37,36 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Public actions
 
-    func captureWithOverlay()                   { Task { await runOverlayCapture()           } }
-    func captureFullScreen()                    { Task { await runFullScreen()               } }
-    func captureLastRegion()                    { Task { await runLastRegion()               } }
-    func captureWindowPicker()                  { Task { await runWindowPicker()             } }
-    func captureSavedRegion(id: UUID)           { Task { await runSavedRegion(id: id)        } }
-    func captureScroll()                        { Task { await runScrollCapture()            } }
-    func captureDisplay(displayID: CGDirectDisplayID) { Task { await runDisplayCapture(displayID: displayID) } }
-    func openForEditing()                             { Task { await runEditorMode()                        } }
-    func runWorkflow(profileID: UUID)                 { Task { await runWorkflowProfile(id: profileID)      } }
-    func scanQRCode()                                 { Task { await runQRScan()                            } }
+    func captureWithOverlay()                   { exclusive { _ = await self.runOverlayCapture() } }
+    func captureFullScreen()                    { exclusive { await self.runFullScreen() } }
+    func captureLastRegion()                    { exclusive { await self.runLastRegion() } }
+    func captureWindowPicker()                  { exclusive { await self.runWindowPicker() } }
+    func captureSavedRegion(id: UUID)           { exclusive { await self.runSavedRegion(id: id) } }
+    func captureScroll()                        { exclusive { await self.runScrollCapture() } }
+    func captureDisplay(displayID: CGDirectDisplayID) { exclusive { await self.runDisplayCapture(displayID: displayID) } }
+    func openForEditing()                             { exclusive { await self.runEditorMode() } }
+    func runWorkflow(profileID: UUID)                 { exclusive { await self.runWorkflowProfile(id: profileID) } }
+    func scanQRCode()                                 { exclusive { await self.runQRScan() } }
+
+    // MARK: - One capture at a time
+
+    /// True while a capture (overlay, countdown, editor or picker) is on screen.
+    private var isCapturing = false
+
+    /// Runs one capture flow, ignoring new requests until it finishes.
+    ///
+    /// Pressing the hotkey again while the overlay is up used to stack a second set
+    /// of overlay windows and orphan the first continuation, leaving the first
+    /// overlay stuck on screen. ShareX ignores the hotkey while region capture is
+    /// open; so does this.
+    private func exclusive(_ work: @escaping @MainActor () async -> Void) {
+        guard !isCapturing else { return }
+        isCapturing = true
+        Task { @MainActor in
+            await work()
+            self.isCapturing = false
+        }
+    }
 
     // MARK: - Overlay flow
 
@@ -65,7 +85,7 @@ final class CaptureCoordinator: ObservableObject {
             var backgrounds: [(frame: CGRect, image: CGImage)] = []
             for display in displays {
                 let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
-                backgrounds.append((frame: display.frame, image: shot.image))
+                backgrounds.append((frame: display.appKitFrame, image: shot.image))
             }
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
@@ -96,7 +116,7 @@ final class CaptureCoordinator: ObservableObject {
             var backgrounds: [(frame: CGRect, image: CGImage)] = []
             for display in displays {
                 let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
-                backgrounds.append((frame: display.frame, image: shot.image))
+                backgrounds.append((frame: display.appKitFrame, image: shot.image))
             }
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
             guard case .captured(let image, _, _) = result else { return nil }
@@ -149,7 +169,9 @@ final class CaptureCoordinator: ObservableObject {
             var backgrounds: [(frame: CGRect, image: CGImage)] = []
             for display in displays {
                 let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
-                backgrounds.append((frame: display.frame, image: shot.image))
+                // Overlay windows are placed with AppKit frames; SCDisplay.frame is Quartz
+                // space and only matches on the primary display.
+                backgrounds.append((frame: display.appKitFrame, image: shot.image))
             }
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
@@ -263,7 +285,9 @@ final class CaptureCoordinator: ObservableObject {
             var backgrounds: [(frame: CGRect, image: CGImage)] = []
             for display in displays {
                 let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
-                backgrounds.append((frame: display.frame, image: shot.image))
+                // Overlay windows are placed with AppKit frames; SCDisplay.frame is Quartz
+                // space and only matches on the primary display.
+                backgrounds.append((frame: display.appKitFrame, image: shot.image))
             }
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows, windowPickerMode: true)
@@ -307,11 +331,12 @@ final class CaptureCoordinator: ObservableObject {
 
             guard let window = await WindowPickerPanel.shared.pick(from: scWindows) else { return }
 
-            let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+            let frame    = window.appKitFrame
+            let scale    = ScreenGeometry.screen(containing: frame)?.backingScaleFactor ?? 2.0
             let scroller = ScrollCapturer()
             let image    = try await scroller.capture(window: window, scrollToTop: true)
 
-            await finalize(image: image, sourceRect: window.frame, scaleFactor: scale)
+            await finalize(image: image, sourceRect: frame, scaleFactor: scale)
         } catch { showError(error) }
     }
 
@@ -526,11 +551,46 @@ final class CaptureCoordinator: ObservableObject {
     }
 
     private func showError(_ error: Error) {
+        if case CaptureError.permissionDenied = error {
+            showScreenRecordingPermissionAlert()
+            return
+        }
         let alert = NSAlert()
         alert.messageText = "Capture failed"
         alert.informativeText = error.localizedDescription
         alert.alertStyle = .warning
+        // Menu bar apps are never frontmost on their own; without this the alert
+        // can open behind the app the user is working in.
+        NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
+    }
+
+    /// Explains the Screen Recording permission and offers the two things that fix it:
+    /// opening the right System Settings pane, and relaunching (macOS only applies a
+    /// newly granted permission to a fresh process).
+    private func showScreenRecordingPermissionAlert() {
+        let alert = NSAlert()
+        alert.messageText = "Reticle needs Screen Recording access"
+        alert.informativeText = """
+            Turn on Reticle in System Settings → Privacy & Security → Screen & System Audio Recording.
+
+            If it is already on, quit and reopen Reticle — macOS only applies the change after a relaunch.
+            """
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Open System Settings")
+        alert.addButton(withTitle: "Relaunch Reticle")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                NSWorkspace.shared.open(url)
+            }
+        case .alertSecondButtonReturn:
+            AppRelauncher.relaunch()
+        default:
+            break
+        }
     }
 
     private func createDirectoryIfNeeded(_ url: URL) {

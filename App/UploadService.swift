@@ -77,7 +77,7 @@ final class UploadService {
     private func s3Uploader() -> S3Uploader? {
         let bucket = Defaults[.s3Bucket]
         let keyID  = Defaults[.s3AccessKeyID]
-        let secret = Defaults[.s3SecretAccessKey]
+        let secret = Secrets.get(.s3SecretAccessKey)
         guard !bucket.isEmpty, !keyID.isEmpty, !secret.isEmpty else { return nil }
         return S3Uploader(config: S3Uploader.Config(
             bucket: bucket,
@@ -96,7 +96,7 @@ final class UploadService {
             host: host,
             port: Defaults[.sftpPort],
             username: Defaults[.sftpUsername],
-            password: Defaults[.sftpPassword],
+            password: Secrets.get(.sftpPassword),
             privateKeyPath: Defaults[.sftpPrivateKeyPath],
             remotePath: Defaults[.sftpRemotePath],
             publicBaseURL: Defaults[.sftpPublicURL]))

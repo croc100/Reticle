@@ -102,7 +102,7 @@ public extension Defaults.Keys {
     static let s3Bucket            = Key<String>("s3Bucket",            default: "")
     static let s3Region            = Key<String>("s3Region",            default: "us-east-1")
     static let s3AccessKeyID       = Key<String>("s3AccessKeyID",       default: "")
-    static let s3SecretAccessKey   = Key<String>("s3SecretAccessKey",   default: "")
+    // The secret access key lives in the keychain — see Secrets / SecretKey.s3SecretAccessKey.
     static let s3KeyPrefix         = Key<String>("s3KeyPrefix",         default: "")
     static let s3PublicURLTemplate = Key<String>("s3PublicURLTemplate", default: "")
     static let s3PathStyle         = Key<Bool>("s3PathStyle",           default: false)
@@ -182,7 +182,7 @@ public extension Defaults.Keys {
     static let sftpHost           = Key<String>("sftpHost",           default: "")
     static let sftpPort           = Key<Int>("sftpPort",               default: 22)
     static let sftpUsername       = Key<String>("sftpUsername",        default: "")
-    static let sftpPassword       = Key<String>("sftpPassword",        default: "")
+    // The password lives in the keychain — see Secrets / SecretKey.sftpPassword.
     static let sftpPrivateKeyPath = Key<String>("sftpPrivateKeyPath",  default: "")
     /// Remote directory to upload into, e.g. "/var/www/screenshots/".
     static let sftpRemotePath     = Key<String>("sftpRemotePath",      default: "/")
