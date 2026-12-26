@@ -552,7 +552,7 @@ final class CaptureCoordinator: ObservableObject {
 
     private func showError(_ error: Error) {
         if case CaptureError.permissionDenied = error {
-            showScreenRecordingPermissionAlert()
+            OnboardingWindowController.shared.showPermissionStep()
             return
         }
         let alert = NSAlert()
@@ -563,32 +563,6 @@ final class CaptureCoordinator: ObservableObject {
         // can open behind the app the user is working in.
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
-    }
-
-    /// Explains the Screen Recording permission and offers the two things that fix it:
-    /// opening the right System Settings pane, and relaunching (macOS only applies a
-    /// newly granted permission to a fresh process).
-    private func showScreenRecordingPermissionAlert() {
-        let alert = NSAlert()
-        alert.messageText = "Reticle needs Screen Recording access"
-        alert.informativeText = """
-            Turn on Reticle in System Settings → Privacy & Security → Screen & System Audio Recording.
-
-            If it is already on, quit and reopen Reticle — macOS only applies the change after a relaunch.
-            """
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "Open System Settings")
-        alert.addButton(withTitle: "Relaunch Reticle")
-        alert.addButton(withTitle: "Cancel")
-        NSApp.activate(ignoringOtherApps: true)
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            ScreenRecordingSettings.requestAndOpen()
-        case .alertSecondButtonReturn:
-            AppRelauncher.relaunch()
-        default:
-            break
-        }
     }
 
     private func createDirectoryIfNeeded(_ url: URL) {

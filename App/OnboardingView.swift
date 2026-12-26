@@ -33,6 +33,18 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
 
     func showIfNeeded() {
         guard !UserDefaults.standard.bool(forKey: Self.completedKey) else { return }
+        present()
+    }
+
+    /// Shows the permission page outside first launch: at startup or after a capture
+    /// without access. A window rather than an alert, because a modal alert keeps
+    /// macOS from quitting the app for its own "Quit & Reopen".
+    func showPermissionStep() {
+        UserDefaults.standard.set(1, forKey: Self.stepKey)
+        present()
+    }
+
+    private func present() {
         window?.contentView = NSHostingView(rootView: OnboardingView { [weak self] in
             self?.finish()
             self?.window?.close()
@@ -168,7 +180,6 @@ private struct WelcomePage: View {
 
 private struct PermissionPage: View {
     @Binding var granted: Bool
-    @State private var openedSettings = false
 
     var body: some View {
         VStack(spacing: 20) {
@@ -191,18 +202,13 @@ private struct PermissionPage: View {
             if !granted {
                 VStack(spacing: 10) {
                     Button("Open System Settings") {
-                        openedSettings = true
                         ScreenRecordingSettings.requestAndOpen()
                     }
                     .buttonStyle(AccentButtonStyle())
 
-                    if openedSettings {
-                        Button("Relaunch Reticle") { AppRelauncher.relaunch() }
-                    }
+                    Button("Relaunch Reticle") { AppRelauncher.relaunch() }
 
-                    Text(openedSettings
-                         ? "Turn on Reticle in the list, then relaunch — setup continues from here."
-                         : "macOS will ask for permission and list Reticle in System Settings.")
+                    Text("Turn on Reticle in the list, then relaunch. macOS applies the change to a fresh start.")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center)
