@@ -3,14 +3,19 @@ import AppKit
 import XCTest
 
 private final class InMemorySecretStore: SecretStore, @unchecked Sendable {
-    var values: [SecretKey: String] = [:]
+    var accounts: [String: String] = [:]
     var failWrites = false
 
-    func read(_ key: SecretKey) -> String { values[key] ?? "" }
+    subscript(key: SecretKey) -> String? {
+        get { accounts[key.rawValue] }
+        set { accounts[key.rawValue] = newValue }
+    }
 
-    func write(_ value: String, for key: SecretKey) throws {
+    func read(account: String) -> String { accounts[account] ?? "" }
+
+    func write(_ value: String, account: String, label: String) throws {
         if failWrites { throw KeychainError(status: -25_300) }
-        values[key] = value.isEmpty ? nil : value
+        accounts[account] = value.isEmpty ? nil : value
     }
 }
 
@@ -45,7 +50,7 @@ final class SecretsTests: XCTestCase {
 
     func testMigrationKeepsExistingKeychainValue() {
         let store = InMemorySecretStore()
-        store.values[.sftpPassword] = "newer"
+        store[.sftpPassword] = "newer"
         defaults.set("older", forKey: "sftpPassword")
 
         Secrets.migrateFromUserDefaults(store: store, defaults: defaults)
@@ -78,11 +83,59 @@ final class SecretsTests: XCTestCase {
 
     func testEmptyValueDeletes() throws {
         let store = InMemorySecretStore()
-        store.values[.s3SecretAccessKey] = "x"
+        store[.s3SecretAccessKey] = "x"
 
         try Secrets.set("", for: .s3SecretAccessKey, store: store, defaults: defaults)
 
         XCTAssertEqual(store.read(.s3SecretAccessKey), "")
+    }
+}
+
+final class CustomUploaderSecretsTests: XCTestCase {
+    private let sxcu = #"{"Name":"Mine","RequestURL":"https://up.example","Headers":{"Authorization":"Bearer abc"}}"#
+
+    func testHeadersRawMigratesUnderItsOldKey() {
+        let defaults = UserDefaults(suiteName: "SecretsTests-headers-\(UUID().uuidString)")
+        let store = InMemorySecretStore()
+        defaults?.set("Authorization: Bearer abc", forKey: "customHTTPHeadersRaw")
+
+        if let defaults { Secrets.migrateFromUserDefaults(store: store, defaults: defaults) }
+
+        XCTAssertEqual(store.read(.customHTTPHeaders), "Authorization: Bearer abc")
+        XCTAssertNil(defaults?.string(forKey: "customHTTPHeadersRaw"))
+    }
+
+    func testStoredUploaderKeepsNoJSONInPreferences() throws {
+        let store = InMemorySecretStore()
+        let stored = try Secrets.storeUploader(name: "Mine", json: sxcu, store: store)
+
+        XCTAssertEqual(stored.json, "")
+        XCTAssertEqual(Secrets.uploaderJSON(for: stored, store: store), sxcu)
+
+        Secrets.removeUploader(id: stored.id, store: store)
+        XCTAssertEqual(Secrets.uploaderJSON(for: stored, store: store), "")
+    }
+
+    func testMigrationMovesUploaderJSON() {
+        let store = InMemorySecretStore()
+        let legacy = StoredCustomUploader(name: "Mine", json: sxcu)
+
+        let migrated = Secrets.migrateUploaders([legacy], store: store)
+
+        XCTAssertEqual(migrated.first?.id, legacy.id)
+        XCTAssertEqual(migrated.first?.json, "")
+        XCTAssertEqual(migrated.first.map { Secrets.uploaderJSON(for: $0, store: store) }, sxcu)
+    }
+
+    func testFailedUploaderMigrationKeepsJSON() {
+        let store = InMemorySecretStore()
+        store.failWrites = true
+        let legacy = StoredCustomUploader(name: "Mine", json: sxcu)
+
+        let migrated = Secrets.migrateUploaders([legacy], store: store)
+
+        XCTAssertEqual(migrated.first?.json, sxcu)
+        XCTAssertEqual(migrated.first.map { Secrets.uploaderJSON(for: $0, store: store) }, sxcu)
     }
 }
 

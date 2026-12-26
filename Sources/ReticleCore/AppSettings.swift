@@ -113,8 +113,7 @@ public extension Defaults.Keys {
     static let customHTTPURL             = Key<String>("customHTTPURL",             default: "")
     static let customHTTPFileField       = Key<String>("customHTTPFileField",       default: "file")
     static let customHTTPResponsePath    = Key<String>("customHTTPResponsePath",    default: "")
-    /// Newline-separated "Key: Value" pairs.
-    static let customHTTPHeadersRaw      = Key<String>("customHTTPHeadersRaw",      default: "")
+    // Headers ("Key: Value" per line) live in the keychain — see SecretKey.customHTTPHeaders.
 
     // MARK: Custom Uploaders (ShareX .sxcu)
 
@@ -188,6 +187,9 @@ public extension Defaults.Keys {
     static let sftpRemotePath     = Key<String>("sftpRemotePath",      default: "/")
     /// Base URL to prepend to the filename for the public link, e.g. "https://cdn.example.com/screenshots/".
     static let sftpPublicURL      = Key<String>("sftpPublicURL",       default: "")
+    /// Optional SHA256 fingerprint of the server's host key ("SHA256:…" as printed by
+    /// `ssh-keygen -lf`). Empty = verify against ~/.ssh/known_hosts.
+    static let sftpHostKeySHA256  = Key<String>("sftpHostKeySHA256",   default: "")
 
     // MARK: Output Format
 
@@ -277,7 +279,8 @@ public enum AutoCaptureMode: String, CaseIterable, Codable, Sendable, Defaults.S
 public struct StoredCustomUploader: Identifiable, Codable, Sendable, Defaults.Serializable {
     public let id: UUID
     public var name: String
-    /// Raw ShareX custom-uploader JSON.
+    /// Raw ShareX custom-uploader JSON. Empty once the JSON has been moved to
+    /// the keychain (it holds API keys); read it with `Secrets.uploaderJSON(for:)`.
     public var json: String
 
     public init(id: UUID = UUID(), name: String, json: String) {
