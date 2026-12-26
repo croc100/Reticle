@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !UserDefaults.standard.bool(forKey: "onboardingCompleted") {
             OnboardingWindowController.shared.showIfNeeded()
         } else {
-            Task { await checkScreenRecordingPermission() }
+            checkScreenRecordingPermission()
         }
     }
 
@@ -71,8 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Private
 
-    private func checkScreenRecordingPermission() async {
-        guard !(await PermissionChecker.hasPermission()) else { return }
+    private func checkScreenRecordingPermission() {
+        guard !PermissionChecker.isGranted else { return }
 
         let alert = NSAlert()
         alert.messageText = "Screen Recording Permission Required"
@@ -85,9 +85,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Later")
 
-        if alert.runModal() == .alertFirstButtonReturn,
-           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
+        if alert.runModal() == .alertFirstButtonReturn {
+            ScreenRecordingSettings.requestAndOpen()
         }
     }
 }

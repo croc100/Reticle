@@ -583,9 +583,7 @@ final class CaptureCoordinator: ObservableObject {
         NSApp.activate(ignoringOtherApps: true)
         switch alert.runModal() {
         case .alertFirstButtonReturn:
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-                NSWorkspace.shared.open(url)
-            }
+            ScreenRecordingSettings.requestAndOpen()
         case .alertSecondButtonReturn:
             AppRelauncher.relaunch()
         default:
