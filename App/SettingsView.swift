@@ -480,8 +480,8 @@ private struct PipelineTab: View {
                     }
                     Text("Reticle checks the server's host key before sending anything. Either connect once with "
                          + "ssh in Terminal so the server is in ~/.ssh/known_hosts, or paste the server's SHA256 "
-                         + "host key fingerprint above. Password or private key must be set; "
-                         + "the password is stored in your login keychain.")
+                         + "host key fingerprint above. With a private key, the password is used as its passphrase; "
+                         + "with neither, ssh-agent and your default keys are tried. The password is stored in your login keychain.")
                         .font(.caption).foregroundStyle(.secondary)
                     if let keychainError {
                         Text(keychainError).font(.caption).foregroundStyle(.red)

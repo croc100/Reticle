@@ -57,7 +57,7 @@ All notable changes to Reticle are documented here.
   carries the in-flight count. Modal alerts on upload failure are gone: problems
   land in the panel and in a notification instead
 - Real byte-level **upload progress** for Imgur, S3 and custom HTTP destinations
-  (SFTP streams through curl and stays indeterminate)
+  (SFTP reports no progress and stays indeterminate)
 - **Single-key tool shortcuts** in the capture overlay and the editor, plus a
   cheat sheet on `?`
 - **Redo** (`⇧⌘Z`) in both the overlay and the editor
@@ -101,7 +101,8 @@ All notable changes to Reticle are documented here.
 - The S3 secret access key and the SFTP password are now stored in the login keychain instead of plaintext preferences. Existing values are moved on first launch and removed from preferences.
 - Clipboard history no longer records items that password managers mark as concealed or transient (nspasteboard.org markers, including 1Password's).
 - Custom uploader configs (`.sxcu`, which carry API keys in headers, arguments or the URL) and the manual Custom HTTP headers are now kept in the login keychain too, and moved there on first launch.
-- SFTP uploads verify the server's host key. Reticle no longer passes `--insecure` to curl: the server must be in `~/.ssh/known_hosts`, or its SHA256 fingerprint can be pinned in Settings → Pipeline. **Existing setups whose server is not in known_hosts will need one of the two.**
+- SFTP uploads work with the tools macOS ships. They ran the system curl, which is built without SFTP support, so every upload failed; Reticle now uses the system `sftp` (OpenSSH), which also honours `~/.ssh/config` and ssh-agent and accepts passphrase-protected keys.
+- SFTP uploads verify the server's host key: the server must be in `~/.ssh/known_hosts`, or its SHA256 fingerprint can be pinned in Settings → Pipeline. **Existing setups whose server is not in known_hosts will need one of the two.**
 
 ---
 

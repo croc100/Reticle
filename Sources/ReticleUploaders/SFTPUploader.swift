@@ -3,20 +3,24 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Uploads a screenshot to a remote server via SFTP using the system curl binary.
+/// Uploads a file to a remote server with the system `sftp` (OpenSSH).
 ///
-/// Credentials are passed through a temporary `.netrc` file (never on the command line)
-/// so they cannot be captured by other processes via `ps`. The temp file is always
-/// deleted — even if the transfer fails.
+/// The curl that ships with macOS is built without SFTP support, so it cannot be
+/// used here. OpenSSH is part of every macOS install and also honours the user's
+/// `~/.ssh/config` and ssh-agent.
 ///
-/// Authentication precedence:
-/// 1. Private key file (if `config.privateKeyPath` is non-empty)
-/// 2. Password via `.netrc` (if `config.password` is non-empty)
+/// Secrets never appear on a command line, where other processes could read them
+/// with `ps`: the password is handed to ssh by an askpass helper that reads it from
+/// a file in a private temporary directory, which is deleted when the transfer ends.
+///
+/// Authentication:
+/// 1. `config.privateKeyPath`, if set; `config.password` is then the key's passphrase.
+/// 2. Otherwise `config.password`, if set.
+/// 3. Otherwise ssh-agent and the default keys in `~/.ssh`.
 ///
 /// The server's host key is always verified: against `config.hostKeySHA256` when
-/// set, otherwise against `~/.ssh/known_hosts` (curl's default without `--insecure`).
-/// Skipping the check would let anyone on the network path pose as the server and
-/// collect the password.
+/// set, otherwise against `~/.ssh/known_hosts`. Skipping the check would let anyone
+/// on the network path pose as the server and collect the password.
 public struct SFTPUploader: Uploader, Sendable {
 
     public struct Config: Sendable {
@@ -26,12 +30,13 @@ public struct SFTPUploader: Uploader, Sendable {
         public var port: Int
         /// SSH username.
         public var username: String
-        /// SSH password. Leave empty when using key authentication.
+        /// SSH password, or the passphrase of `privateKeyPath` when that is set.
         public var password: String
-        /// Absolute path to the PEM-encoded private key on the local machine.
+        /// Path to the private key on the local machine.
         /// Leave empty to use password authentication.
         public var privateKeyPath: String
-        /// Remote directory path, e.g. "/var/www/screenshots/". Must end with "/".
+        /// Remote directory path, e.g. "/var/www/screenshots/". Relative paths and
+        /// paths starting with "~/" are resolved from the login directory.
         public var remotePath: String
         /// Base URL prepended to the filename to form the public link,
         /// e.g. "https://cdn.example.com/screenshots/".
@@ -46,7 +51,8 @@ public struct SFTPUploader: Uploader, Sendable {
             self.host = host; self.port = port; self.username = username
             self.password = password; self.privateKeyPath = privateKeyPath
             self.remotePath = remotePath.hasSuffix("/") ? remotePath : remotePath + "/"
-            self.publicBaseURL = publicBaseURL.hasSuffix("/") ? publicBaseURL : publicBaseURL + "/"
+            self.publicBaseURL = publicBaseURL.isEmpty || publicBaseURL.hasSuffix("/")
+                ? publicBaseURL : publicBaseURL + "/"
             self.hostKeySHA256 = Self.normalizeFingerprint(hostKeySHA256)
         }
 
@@ -67,8 +73,8 @@ public struct SFTPUploader: Uploader, Sendable {
 
     // MARK: - Upload
 
-    /// curl streams the file itself, so there is no byte-level progress to
-    /// report here; the UI shows an indeterminate state for SFTP.
+    /// sftp only reports progress to a terminal, so there is no byte-level progress
+    /// to pass on; the UI shows an indeterminate state for SFTP.
     public func upload(
         _ payload: UploadPayload,
         progress: UploadProgressHandler? = nil
@@ -76,110 +82,169 @@ public struct SFTPUploader: Uploader, Sendable {
         let ext = (payload.filename as NSString).pathExtension
         let filename = "reticle_\(Int(Date().timeIntervalSince1970)).\(ext.isEmpty ? "png" : ext.lowercased())"
 
-        // 1. Write the payload to a temp file for curl to stream.
-        let tmpImage = FileManager.default.temporaryDirectory
-            .appendingPathComponent(filename)
-        try payload.data.write(to: tmpImage, options: .atomic)
-        defer { try? FileManager.default.removeItem(at: tmpImage) }
-
-        // 2. Write a temp .netrc for password auth.
-        let netrcURL = try config.password.isEmpty || !config.privateKeyPath.isEmpty
-            ? nil : makeNetrcFile()
-        defer { if let u = netrcURL { try? FileManager.default.removeItem(at: u) } }
-
-        // 3. Build curl arguments.
-        let remoteURL = "sftp://\(config.username)@\(config.host):\(config.port)\(config.remotePath)\(filename)"
-        var args = ["--upload-file", tmpImage.path, "--silent", "--show-error", remoteURL]
-        appendHostKeyArgs(to: &args)
-        appendAuthArgs(to: &args, netrcURL: netrcURL)
-
-        // 4. Run curl.
-        let output = try await runProcess("/usr/bin/curl", arguments: args)
-        if !output.errorOutput.isEmpty {
-            throw SFTPError.from(curlError: output.errorOutput, host: config.host)
-        }
-
-        // 5. Return the public URL.
+        // Form the link first, so a bad public URL fails before anything is uploaded.
         let base = config.publicBaseURL.isEmpty
             ? "sftp://\(config.host)\(config.remotePath)"
             : config.publicBaseURL
         guard let url = URL(string: base + filename) else {
             throw SFTPError.invalidPublicURL(base + filename)
         }
+
+        try await withSession { session in
+            let local = session.appendingPathComponent("payload")
+            try Self.writePrivate(payload.data, to: local)
+            return "put \(try Self.quote(local.path)) \(try Self.quote(remoteDirectory + filename))"
+        }
         return UploadResult(url: url, destination: displayName)
     }
 
-    /// Verifies that a directory listing of `remotePath` succeeds.
+    /// Verifies that the server accepts the login and that `remotePath` exists.
     public func testConnection() async throws {
-        let netrcURL = try config.password.isEmpty || !config.privateKeyPath.isEmpty
-            ? nil : makeNetrcFile()
-        defer { if let u = netrcURL { try? FileManager.default.removeItem(at: u) } }
+        try await withSession { _ in "cd \(try Self.quote(remoteDirectory))" }
+    }
 
-        let remote = "sftp://\(config.username)@\(config.host):\(config.port)\(config.remotePath)"
-        var args = ["--list-only", "--silent", "--show-error", remote]
-        appendHostKeyArgs(to: &args)
-        appendAuthArgs(to: &args, netrcURL: netrcURL)
+    // MARK: - Session
 
-        let output = try await runProcess("/usr/bin/curl", arguments: args)
-        if !output.errorOutput.isEmpty {
-            throw SFTPError.from(curlError: output.errorOutput, host: config.host)
+    /// Runs one sftp batch command. `command` receives a private temporary directory
+    /// that lives until sftp exits.
+    private func withSession(_ command: (URL) throws -> String) async throws {
+        let session = FileManager.default.temporaryDirectory
+            .appendingPathComponent("reticle_sftp_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: session, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: session) }
+
+        let batch = session.appendingPathComponent("batch")
+        try Self.writePrivate(Data((try command(session) + "\n").utf8), to: batch)
+
+        var environment = ProcessInfo.processInfo.environment
+        if !config.password.isEmpty {
+            let secret = session.appendingPathComponent("secret")
+            let askpass = session.appendingPathComponent("askpass")
+            try Self.writePrivate(Data((config.password + "\n").utf8), to: secret)
+            try Self.writePrivate(Data("#!/bin/sh\nexec /bin/cat \"${0%/*}/secret\"\n".utf8),
+                                  to: askpass, permissions: 0o700)
+            environment["SSH_ASKPASS"] = askpass.path
+            environment["SSH_ASKPASS_REQUIRE"] = "force"
         }
+
+        var hostKeyCommand: URL?
+        if !config.hostKeySHA256.isEmpty {
+            let script = session.appendingPathComponent("hostkey")
+            try Self.writePrivate(Data(try hostKeyScript().utf8), to: script, permissions: 0o700)
+            hostKeyCommand = script
+        }
+
+        let result = try await Self.run(
+            "/usr/bin/sftp", arguments: arguments(batch: batch, hostKeyCommand: hostKeyCommand),
+            environment: environment)
+        // Servers may print banners to stderr, so only the exit status decides.
+        guard result.status == 0 else {
+            throw SFTPError.from(message: result.errorOutput, host: config.host)
+        }
+    }
+
+    // MARK: - Command line
+
+    func arguments(batch: URL, hostKeyCommand: URL?) -> [String] {
+        // ssh keeps the first value it sees for an option, so these win over both
+        // ~/.ssh/config and the BatchMode=yes that sftp adds for -b.
+        var options = [
+            "BatchMode=\(config.password.isEmpty ? "yes" : "no")",
+            "StrictHostKeyChecking=yes",
+            "UpdateHostKeys=no",
+            // A shared connection would skip the host key check.
+            "ControlPath=none",
+            "ConnectTimeout=15",
+            "NumberOfPasswordPrompts=1",
+            "LogLevel=ERROR",
+        ]
+        if let hostKeyCommand {
+            options += [
+                "UserKnownHostsFile=/dev/null",
+                "GlobalKnownHostsFile=/dev/null",
+                "VerifyHostKeyDNS=no",
+                "KnownHostsCommand=\(hostKeyCommand.path) %f %H %t %K",
+            ]
+        }
+
+        var args: [String] = []
+        if !config.privateKeyPath.isEmpty {
+            // Key only: the passphrase must never be offered to the server as a password.
+            options += ["IdentitiesOnly=yes", "PreferredAuthentications=publickey"]
+            args += ["-i", (config.privateKeyPath as NSString).expandingTildeInPath]
+        } else if !config.password.isEmpty {
+            options += ["PubkeyAuthentication=no", "PreferredAuthentications=password,keyboard-interactive"]
+        }
+        if !config.username.isEmpty { options.append("User=\(config.username)") }
+
+        args += options.flatMap { ["-o", $0] }
+        args += ["-P", String(config.port), "-b", batch.path, "--"]
+        // A bare IPv6 address would be read as host:path.
+        let isBareIPv6 = config.host.contains(":") && !config.host.hasPrefix("[")
+        args.append(isBareIPv6 ? "[\(config.host)]" : config.host)
+        return args
+    }
+
+    /// ssh runs this with the fingerprint, host, type and key the server presented and
+    /// trusts the known_hosts line it prints, which only happens for the pinned key.
+    func hostKeyScript() throws -> String {
+        let pin = config.hostKeySHA256
+        let base64 = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+        guard pin.unicodeScalars.allSatisfy(base64.contains) else { throw SFTPError.invalidFingerprint }
+        return "#!/bin/sh\n[ \"$1\" = 'SHA256:\(pin)' ] && echo \"$2 $3 $4\"\nexit 0\n"
+    }
+
+    /// `remotePath` as sftp expects it: relative to the login directory for "~/".
+    var remoteDirectory: String {
+        for prefix in ["~/", "/~/"] where config.remotePath.hasPrefix(prefix) {
+            return "./" + config.remotePath.dropFirst(prefix.count)
+        }
+        return config.remotePath
+    }
+
+    /// Quotes a path for an sftp batch file, which holds one command per line.
+    static func quote(_ path: String) throws -> String {
+        guard path.rangeOfCharacter(from: .newlines) == nil else {
+            throw SFTPError.transferFailed("The remote path contains a line break.")
+        }
+        let escaped = path.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return "\"\(escaped)\""
     }
 
     // MARK: - Helpers
 
-    /// Creates a temp .netrc with 0o600 permissions atomically (file appears with correct permissions from the start).
-    private func makeNetrcFile() throws -> URL {
-        let content = "machine \(config.host)\nlogin \(config.username)\npassword \(config.password)\n"
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("reticle_netrc_\(UUID().uuidString)")
-        guard let data = content.data(using: .utf8),
-              FileManager.default.createFile(
-                atPath: url.path, contents: data,
-                attributes: [.posixPermissions: NSNumber(value: Int16(0o600))])
-        else { throw SFTPError.transferFailed("Failed to write credentials file") }
-        return url
+    /// Creates a file that only the current user can read, with those permissions from the start.
+    private static func writePrivate(_ data: Data, to url: URL, permissions: Int = 0o600) throws {
+        guard FileManager.default.createFile(
+            atPath: url.path, contents: data, attributes: [.posixPermissions: permissions])
+        else { throw SFTPError.transferFailed("Could not write a temporary file.") }
     }
 
-    /// Pins the host key when a fingerprint is configured. Without one curl checks
-    /// ~/.ssh/known_hosts and refuses unknown or changed keys.
-    func appendHostKeyArgs(to args: inout [String]) {
-        if !config.hostKeySHA256.isEmpty {
-            args += ["--hostpubsha256", config.hostKeySHA256]
-        }
-    }
-
-    private func appendAuthArgs(to args: inout [String], netrcURL: URL?) {
-        if let nc = netrcURL {
-            args += ["--netrc-file", nc.path]
-        } else if !config.privateKeyPath.isEmpty {
-            args += ["--key", config.privateKeyPath]
-        }
-    }
-
-
-    private func runProcess(_ executable: String,
-                            arguments: [String]) async throws -> (output: String, errorOutput: String) {
-        return try await withCheckedThrowingContinuation { continuation in
+    private static func run(_ executable: String, arguments: [String],
+                            environment: [String: String]) async throws -> (status: Int32, errorOutput: String) {
+        try await withCheckedThrowingContinuation { continuation in
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: executable)
             proc.arguments = arguments
-
-            let stdoutPipe = Pipe()
+            proc.environment = environment
+            proc.standardInput = FileHandle.nullDevice
+            proc.standardOutput = FileHandle.nullDevice
             let stderrPipe = Pipe()
-            proc.standardOutput = stdoutPipe
-            proc.standardError  = stderrPipe
+            proc.standardError = stderrPipe
 
-            proc.terminationHandler = { _ in
-                let out = String(data: stdoutPipe.fileHandleForReading.readDataToEndOfFile(),
-                                 encoding: .utf8) ?? ""
-                let err = String(data: stderrPipe.fileHandleForReading.readDataToEndOfFile(),
-                                 encoding: .utf8) ?? ""
-                continuation.resume(returning: (out, err))
+            proc.terminationHandler = { finished in
+                let err = String(data: stderrPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                continuation.resume(returning: (
+                    finished.terminationStatus,
+                    err.replacingOccurrences(of: "\r\n", with: "\n")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)))
             }
             do {
                 try proc.run()
             } catch {
+                proc.terminationHandler = nil
                 continuation.resume(throwing: error)
             }
         }
@@ -193,16 +258,14 @@ public enum SFTPError: Error, LocalizedError {
     case transferFailed(String)
     case invalidPublicURL(String)
     case hostKeyNotTrusted(host: String, detail: String)
+    case invalidFingerprint
 
-    /// curl reports a rejected host key as error 60 ("SSL peer certificate or
-    /// SSH remote key was not OK") or with a known_hosts / fingerprint message.
-    static func from(curlError: String, host: String) -> SFTPError {
-        let lower = curlError.lowercased()
-        let hostKeyMarkers = ["(60)", "remote key", "host key", "known_hosts", "known hosts", "fingerprint"]
-        if hostKeyMarkers.contains { lower.contains($0) } {
-            return .hostKeyNotTrusted(host: host, detail: curlError)
+    /// OpenSSH refuses an unknown or changed key with "Host key verification failed."
+    static func from(message: String, host: String) -> SFTPError {
+        if message.localizedCaseInsensitiveContains("host key verification failed") {
+            return .hostKeyNotTrusted(host: host, detail: message)
         }
-        return .transferFailed(curlError)
+        return .transferFailed(message.isEmpty ? "sftp exited without an error message." : message)
     }
 
     public var errorDescription: String? {
@@ -210,6 +273,8 @@ public enum SFTPError: Error, LocalizedError {
         case .imageEncodingFailed:      return "Failed to encode image as PNG for SFTP upload."
         case .transferFailed(let msg):  return "SFTP transfer failed: \(msg)"
         case .invalidPublicURL(let u):  return "Could not form a valid URL from: \(u)"
+        case .invalidFingerprint:
+            return "The SFTP host key in Settings is not a SHA256 fingerprint. It should look like SHA256:AbC…"
         case .hostKeyNotTrusted(let host, _):
             return "Reticle could not verify the SFTP server \(host): its host key is not in "
                 + "~/.ssh/known_hosts or does not match the fingerprint in Settings. For a new server, "
