@@ -21,6 +21,7 @@ struct MenuBarMenuView: View {
     @Default(.activeWindowHotkeyMods)    var activeWinMods
     @ObservedObject private var autoCapture = AutoCaptureManager.shared
     @Default(.dropZoneVisible) var dropZoneVisible
+    @Default(.clipboardHistoryEnabled) var clipboardHistoryEnabled
     @ObservedObject private var uploads = UploadActivityCenter.shared
 
     /// "Uploads…" gains a live count while anything is in flight.
@@ -102,7 +103,7 @@ struct MenuBarMenuView: View {
         Divider()
 
         Button("Open for Editing…") { coordinator.openForEditing() }
-        Button("Color Picker") { ColorPickerPanel.shared.activate() }
+        Button("Color Picker") { ColorPicker.pick() }
 
         Menu("Upload") {
             Button("Upload File…")         { UploadService.shared.promptForFileUpload() }
@@ -133,17 +134,13 @@ struct MenuBarMenuView: View {
         Divider()
 
         Button("Capture History…") { CaptureHistoryPanel.shared.toggle() }
-        Button("Clipboard History    ⌘⇧V") { ClipboardHistoryPanel.shared.toggle() }
+        Button(clipboardHistoryEnabled ? "Clipboard History    ⌘⇧V" : "Clipboard History") { ClipboardHistoryPanel.shared.toggle() }
 
         Divider()
 
         Button("Settings…") {
-            // Activate first, then show settings — the menu needs to dismiss before
-            // the window can reliably come to front in an accessory-policy app.
-            DispatchQueue.main.async {
-                NSApp.activate(ignoringOtherApps: true)
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-            }
+            // The menu has to dismiss before a window can come to the front.
+            DispatchQueue.main.async { SettingsOpener.open() }
         }
         .keyboardShortcut(",", modifiers: .command)
 
@@ -160,13 +157,15 @@ struct MenuBarMenuView: View {
 
     /// Builds a menu label like "Capture Region      ⌘⇧2" using live Defaults values.
     private func hotkeyLabel(_ title: String, keyCode: UInt32, mods: UInt32) -> String {
-        guard keyCode > 0, let key = Key(carbonKeyCode: keyCode) else { return title }
+        guard HotkeyRules.isAssigned(keyCode: keyCode, modifiers: mods),
+              let key = Key(carbonKeyCode: keyCode) else { return title }
         let shortcut = CarbonModifiers.symbol(mods) + key.displayName.uppercased()
         return title.padding(toLength: max(title.count, 24), withPad: " ", startingAt: 0) + shortcut
     }
 
     private func workflowLabel(_ profile: StoredWorkflowProfile) -> String {
-        guard profile.keyCode > 0, let key = Key(carbonKeyCode: profile.keyCode) else {
+        guard HotkeyRules.isAssigned(keyCode: profile.keyCode, modifiers: profile.modifiers),
+              let key = Key(carbonKeyCode: profile.keyCode) else {
             return profile.name
         }
         let mods = CarbonModifiers.symbol(profile.modifiers)

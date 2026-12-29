@@ -8,8 +8,10 @@ final class PinToScreenPanel: NSObject, NSWindowDelegate {
     // Retains all live pinned panels to prevent deallocation.
     private static var active: [PinToScreenPanel] = []
 
-    static func pin(image: CGImage) {
-        let p = PinToScreenPanel(image: image)
+    /// Pins at the size the image had on screen, shrunk only if it would not fit.
+    static func pin(image: CGImage, scaleFactor: CGFloat? = nil) {
+        let scale = scaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let p = PinToScreenPanel(image: image, scaleFactor: scale)
         active.append(p)
         p.panel.center()
         p.panel.makeKeyAndOrderFront(nil)
@@ -20,12 +22,12 @@ final class PinToScreenPanel: NSObject, NSWindowDelegate {
 
     private var panel: NSPanel!
 
-    private init(image: CGImage) {
+    private init(image: CGImage, scaleFactor: CGFloat) {
         super.init()
 
-        let maxW: CGFloat = 800
-        let imgW = CGFloat(image.width), imgH = CGFloat(image.height)
-        let scale = min(maxW / imgW, 1.0)
+        let available = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1000, height: 700)
+        let imgW = CGFloat(image.width) / scaleFactor, imgH = CGFloat(image.height) / scaleFactor
+        let scale = min(available.width * 0.8 / imgW, available.height * 0.8 / imgH, 1.0)
         let w = imgW * scale, h = imgH * scale
 
         panel = NSPanel(

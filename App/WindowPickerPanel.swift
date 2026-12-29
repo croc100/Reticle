@@ -11,6 +11,7 @@ final class WindowPickerPanel {
     static let shared = WindowPickerPanel()
 
     private var panel: NSPanel?
+    private var closeObserver: NSObjectProtocol?
     private var continuation: CheckedContinuation<SCWindow?, Never>?
 
     func pick(from windows: [SCWindow]) async -> SCWindow? {
@@ -67,16 +68,31 @@ final class WindowPickerPanel {
         p.isReleasedWhenClosed = false
         p.contentView = NSHostingView(
             rootView: WindowListView(windows: windows, onPick: { [weak self] result in
-                self?.panel?.close()
-                self?.panel = nil
-                self?.continuation?.resume(returning: result)
-                self?.continuation = nil
+                self?.finish(with: result)
             })
         )
         p.center()
         p.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         panel = p
+        // Closing the panel is a cancel; leaving the caller waiting would block
+        // every later capture.
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: p, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finish(with: nil) }
+        }
+    }
+
+    private func finish(with result: SCWindow?) {
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+        closeObserver = nil
+        let waiting = continuation
+        continuation = nil
+        let closing = panel
+        panel = nil
+        closing?.close()
+        waiting?.resume(returning: result)
     }
 }
 

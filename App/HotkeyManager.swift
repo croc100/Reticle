@@ -49,10 +49,7 @@ final class HotkeyManager {
             modifiers: Defaults[.fullscreenHotkeyMods]
         ) { [weak self] in self?.onCaptureFullScreen?() }
 
-        // ⌘⇧V — clipboard history (hardcoded); 768 = Carbon cmdKey|shiftKey
-        clipboardHotKey = makeHotKey(keyCode: 9, modifiers: 768) {
-            [weak self] in self?.onClipboardHistory?()
-        }
+        registerClipboardHotKey()
 
         lastRegionHotKey = makeHotKey(
             keyCode: Defaults[.lastRegionHotkeyKeyCode],
@@ -72,9 +69,23 @@ final class HotkeyManager {
         registerWorkflowHotKeys()
     }
 
+    /// ⌘⇧V, fixed.  Only taken while clipboard history is on: other apps use it
+    /// for "paste and match style", which a registered hotkey blocks everywhere.
+    private func registerClipboardHotKey() {
+        guard Defaults[.clipboardHistoryEnabled] else {
+            clipboardHotKey = nil
+            return
+        }
+        // 768 = Carbon cmdKey|shiftKey
+        clipboardHotKey = makeHotKey(keyCode: 9, modifiers: 768) { [weak self] in
+            self?.onClipboardHistory?()
+        }
+    }
+
     func registerWorkflowHotKeys() {
         workflowHotKeys.removeAll()
-        for profile in Defaults[.workflowProfiles] where profile.enabled && profile.keyCode > 0 {
+        for profile in Defaults[.workflowProfiles] where profile.enabled
+            && HotkeyRules.isAssigned(keyCode: profile.keyCode, modifiers: profile.modifiers) {
             let id = profile.id
             if let hk = makeHotKey(keyCode: profile.keyCode, modifiers: profile.modifiers,
                                    handler: { [weak self] in self?.onWorkflow?(id) }) {
@@ -117,6 +128,9 @@ final class HotkeyManager {
                     modifiers: Defaults[.activeWindowHotkeyMods]
                 ) { [weak self] in self?.onCaptureActiveWindow?() }
             },
+            Defaults.observe(.clipboardHistoryEnabled) { [weak self] _ in
+                self?.registerClipboardHotKey()
+            },
             Defaults.observe(.workflowProfiles) { [weak self] _ in
                 self?.registerWorkflowHotKeys()
             },
@@ -126,7 +140,8 @@ final class HotkeyManager {
     // MARK: - Factory
 
     private func makeHotKey(keyCode: UInt32, modifiers: UInt32, handler: @escaping () -> Void) -> HotKey? {
-        guard keyCode > 0, let key = Key(carbonKeyCode: keyCode) else { return nil }
+        guard HotkeyRules.isAssigned(keyCode: keyCode, modifiers: modifiers),
+              let key = Key(carbonKeyCode: keyCode) else { return nil }
         let flags = CarbonModifiers.toNSFlags(modifiers)
         let hk = HotKey(key: key, modifiers: flags)
         hk.keyDownHandler = handler
