@@ -6,7 +6,7 @@ import AVFoundation
 
 /// User-facing recording configuration.
 public struct RecordingConfig: Sendable {
-    /// Target area in screen coordinates. Nil = full main display.
+    /// Target area in AppKit screen coordinates. Nil = the display the pointer is on.
     public var captureRect: CGRect?
     /// Frames per second. 30 is a good default for screen content.
     public var fps: Int
@@ -49,6 +49,15 @@ public enum RecordingState: Sendable {
     case encoding
     case done(URL)
     case failed(any Error)
+
+    /// Whether a new recording may begin.  A finished or failed one is no
+    /// obstacle: only allowing `idle` meant one recording per launch.
+    var canStart: Bool {
+        switch self {
+        case .idle, .done, .failed:  return true
+        case .recording, .encoding:  return false
+        }
+    }
 }
 
 // MARK: - Error types
@@ -56,6 +65,8 @@ public enum RecordingState: Sendable {
 public enum RecordingError: LocalizedError {
     case permissionDenied
     case noDisplay
+    case alreadyRecording
+    case areaTooSmall
     case encoderFailure(String)
     case gifFrameLimitExceeded
 
@@ -65,6 +76,10 @@ public enum RecordingError: LocalizedError {
             return "Screen Recording permission is required. Grant it in System Settings → Privacy & Security → Screen Recording."
         case .noDisplay:
             return "No display found to record."
+        case .alreadyRecording:
+            return "A recording is already in progress."
+        case .areaTooSmall:
+            return "The selected area is too small to record."
         case .encoderFailure(let msg):
             return "Encoder error: \(msg)"
         case .gifFrameLimitExceeded:

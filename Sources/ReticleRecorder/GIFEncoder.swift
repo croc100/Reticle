@@ -1,119 +1,88 @@
 import CoreGraphics
-import ImageIO
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 
-/// Encodes a sequence of `CGImage` frames into an animated GIF.
+/// Encodes captured frames into an animated GIF.
 ///
-/// GIF is capped at `maxFrames` (default 900 = 30 s at 30 fps) to prevent
-/// runaway memory usage. Caller is responsible for stopping the recording
-/// before the limit is reached.
+/// Frames wait for the end of the recording as PNG rather than as bitmaps: a
+/// 30-second recording held uncompressed runs to gigabytes.
+///
+/// ScreenCaptureKit only delivers a frame when something on screen changed, so
+/// each frame is shown for as long as it really was on screen.  A fixed delay
+/// would play every pause back in an instant.
 final class GIFEncoder {
 
-    // MARK: - Configuration
+    /// Frames per second worth putting in a GIF; more only makes it bigger.
+    static let maximumFPS = 15
+
+    private struct Frame {
+        let png: Data
+        let time: TimeInterval
+    }
 
     private let outputURL: URL
-    /// Duration of each frame in seconds. 1/fps.
-    private let frameDuration: Double
-    /// Maximum number of frames before throwing `gifFrameLimitExceeded`.
-    private let maxFrames: Int
+    private let maxDuration: TimeInterval
+    /// Shortest delay used.  Browsers treat anything under 0.02 s as 0.1 s.
+    private let minimumDelay: TimeInterval = 0.02
+    private var frames: [Frame] = []
 
-    // MARK: - State
-
-    private var frames: [(image: CGImage, delay: Double)] = []
-
-    // MARK: - Init
-
-    init(outputURL: URL, fps: Int, maxDurationSeconds: Int = 30) {
+    init(outputURL: URL, maxDurationSeconds: Int = 30) {
         self.outputURL = outputURL
-        self.frameDuration = 1.0 / Double(max(fps, 1))
-        self.maxFrames = fps * maxDurationSeconds
+        self.maxDuration = TimeInterval(maxDurationSeconds)
     }
 
-    // MARK: - Append
-
-    /// Buffer a captured frame. Call from the SCStream callback queue.
-    /// - Throws: `RecordingError.gifFrameLimitExceeded` when over the cap.
-    func append(_ image: CGImage) throws {
-        guard frames.count < maxFrames else {
+    /// Adds a frame that appeared at `time`, in seconds on any steady clock.
+    /// - Throws: `RecordingError.gifFrameLimitExceeded` once the cap is reached.
+    func append(_ image: CGImage, at time: TimeInterval) throws {
+        if let first = frames.first, time - first.time > maxDuration {
             throw RecordingError.gifFrameLimitExceeded
         }
-        frames.append((image: image, delay: frameDuration))
+        let buffer = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            buffer, UTType.png.identifier as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { return }
+        frames.append(Frame(png: buffer as Data, time: time))
     }
 
-    // MARK: - Finish
-
-    /// Writes all buffered frames to the GIF file.
-    /// Runs frame reduction for large recordings (skip every other frame if > 15 fps effective).
-    func finish() throws -> URL {
-        guard !frames.isEmpty else {
+    /// Writes the GIF.  `endTime` is when the recording stopped, on the same
+    /// clock as the frames, and decides how long the last one is shown.
+    func finish(endTime: TimeInterval) throws -> URL {
+        guard let first = frames.first else {
             throw RecordingError.encoderFailure("No GIF frames to write.")
         }
-
         try? FileManager.default.removeItem(at: outputURL)
-
-        guard let dest = CGImageDestinationCreateWithURL(
-            outputURL as CFURL,
-            UTType.gif.identifier as CFString,
-            frames.count,
-            nil
+        guard let destination = CGImageDestinationCreateWithURL(
+            outputURL as CFURL, UTType.gif.identifier as CFString, frames.count, nil
         ) else {
             throw RecordingError.encoderFailure("Could not create GIF destination.")
         }
 
-        // Global GIF properties (loop count 0 = loop forever)
-        let globalProps: [CFString: Any] = [
-            kCGImagePropertyGIFDictionary: [
-                kCGImagePropertyGIFLoopCount: 0,
-            ] as CFDictionary,
-        ]
-        CGImageDestinationSetProperties(dest, globalProps as CFDictionary)
+        // Loop count 0 = loop forever.
+        CGImageDestinationSetProperties(destination, [
+            kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0],
+        ] as CFDictionary)
 
-        // Frame-level properties — GIF delay is in seconds (ImageIO handles centisecond conversion)
-        let frameProps: [CFString: Any] = [
-            kCGImagePropertyGIFDictionary: [
-                kCGImagePropertyGIFDelayTime: frameDuration,
-                kCGImagePropertyGIFUnclampedDelayTime: frameDuration,
-            ] as CFDictionary,
-        ]
-
-        for frame in frames {
-            // Downsample large frames — GIF looks fine at ≤1280px wide
-            // and palette quantization artifacts are less visible at smaller sizes.
-            let image = downscaleIfNeeded(frame.image, maxDimension: 1280)
-            CGImageDestinationAddImage(dest, image, frameProps as CFDictionary)
+        let end = min(endTime, first.time + maxDuration)
+        for (index, frame) in frames.enumerated() {
+            let next = index + 1 < frames.count ? frames[index + 1].time : end
+            let delay = max(minimumDelay, next - frame.time)
+            guard let source = CGImageSourceCreateWithData(frame.png as CFData, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                throw RecordingError.encoderFailure("A GIF frame could not be read back.")
+            }
+            CGImageDestinationAddImage(destination, image, [
+                kCGImagePropertyGIFDictionary: [
+                    kCGImagePropertyGIFDelayTime: delay,
+                    kCGImagePropertyGIFUnclampedDelayTime: delay,
+                ],
+            ] as CFDictionary)
         }
 
-        guard CGImageDestinationFinalize(dest) else {
+        guard CGImageDestinationFinalize(destination) else {
             throw RecordingError.encoderFailure("CGImageDestinationFinalize failed.")
         }
-
         return outputURL
-    }
-
-    // MARK: - Helpers
-
-    /// Scales down the image so neither dimension exceeds `maxDimension`.
-    private func downscaleIfNeeded(_ source: CGImage, maxDimension: Int) -> CGImage {
-        let w = source.width
-        let h = source.height
-        guard w > maxDimension || h > maxDimension else { return source }
-
-        let scale = Double(maxDimension) / Double(max(w, h))
-        let newW = Int(Double(w) * scale)
-        let newH = Int(Double(h) * scale)
-
-        guard let ctx = CGContext(
-            data: nil,
-            width: newW, height: newH,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
-        ) else { return source }
-
-        ctx.interpolationQuality = .medium
-        ctx.draw(source, in: CGRect(x: 0, y: 0, width: newW, height: newH))
-        return ctx.makeImage() ?? source
     }
 }

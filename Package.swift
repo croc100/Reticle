@@ -134,7 +134,7 @@ let package = Package(
         // SCStream-based screen recorder → MP4 (AVAssetWriter/H.264) or GIF (ImageIO).
         .target(
             name: "ReticleRecorder",
-            dependencies: ["ReticleCore"],
+            dependencies: ["ReticleCore", "ReticleCapture"],
             path: "Sources/ReticleRecorder"
         ),
 
@@ -174,6 +174,12 @@ let package = Package(
             name: "ReticleOverlayTests",
             dependencies: ["ReticleOverlay"],
             path: "Tests/ReticleOverlayTests"
+        ),
+        // Geometry and both encoders, fed synthetic frames — no screen needed.
+        .testTarget(
+            name: "ReticleRecorderTests",
+            dependencies: ["ReticleRecorder"],
+            path: "Tests/ReticleRecorderTests"
         ),
         .testTarget(
             name: "ReticleUploadersTests",

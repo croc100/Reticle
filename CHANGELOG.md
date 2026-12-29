@@ -72,6 +72,14 @@ On `main` since 0.5.0, not yet tagged.
 - Clipboard history: configurable size, an on/off switch, and per-entry actions
   — upload, pin to screen, OCR, save as PNG, open link, delete
 
+### Screen recording
+- **Record Region…** — pick an area with the same overlay as a capture
+- Recordings are made at the display's real pixel size, so they are sharp on Retina
+- "Record Screen" records the screen the pointer is on
+- Fixed: only the first recording after launch worked
+- Fixed: a GIF that reached the 30-second limit was left running in the menu bar
+- Fixed: pauses in a GIF played back in an instant, and long GIFs used gigabytes of memory
+
 ### Utilities
 - **QR code** — generate from text or the clipboard, scan a screen region, or
   decode codes in every capture via the new "Scan QR / barcode" pipeline task

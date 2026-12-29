@@ -73,9 +73,8 @@ struct MenuBarMenuView: View {
                 recorderController.stop()
             }
         } else {
-            Button("Record Screen") {
-                recorderController.startInteractive()
-            }
+            Button("Record Region…") { coordinator.recordRegion() }
+            Button("Record Screen")  { recorderController.startInteractive() }
         }
 
         // MARK: Saved regions / workflows

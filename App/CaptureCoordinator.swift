@@ -51,6 +51,9 @@ final class CaptureCoordinator: ObservableObject {
     func runWorkflow(profileID: UUID)                 { exclusive { await self.runWorkflowProfile(id: profileID) } }
     func scanQRCode()                                 { exclusive { await self.runQRScan() } }
 
+    /// Picks a region the way a capture does, then records it.
+    func recordRegion()                               { exclusive { await self.runRegionRecording() } }
+
     // MARK: - One capture at a time
 
     /// True while a capture (overlay, countdown, editor or picker) is on screen.
@@ -106,16 +109,26 @@ final class CaptureCoordinator: ObservableObject {
         }
     }
 
+    private func runRegionRecording() async {
+        guard !ScreenRecorderController.shared.isRecording,
+              let rect = await pickRegion()?.rect else { return }
+        ScreenRecorderController.shared.startRegion(rect)
+    }
+
     /// Shows the region overlay purely to get an image back — no pipeline, no
     /// saving.  Used by the QR scanner and by automations that only read.
     private func pickRegionImage() async -> CGImage? {
+        await pickRegion()?.image
+    }
+
+    private func pickRegion() async -> (image: CGImage, rect: CGRect)? {
         do {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return nil }
             let backgrounds = try await captureBackgrounds(for: displays)
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
-            guard case .captured(let image, _, _) = result else { return nil }
-            return image
+            guard case .captured(let image, let rect, _) = result else { return nil }
+            return (image, rect)
         } catch {
             showError(error)
             return nil
