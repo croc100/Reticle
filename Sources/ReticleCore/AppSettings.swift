@@ -39,6 +39,9 @@ public extension Defaults.Keys {
         default: "%year%-%month%-%day%_%hour%%minute%%second%_%counter%.png"
     )
 
+    /// Number behind %counter%, one higher for every saved capture.
+    static let filenameCounter = Key<Int>("filenameCounter", default: 0)
+
     // MARK: Sound
 
     /// Play shutter sound after a successful capture.
@@ -250,7 +253,8 @@ public extension Defaults.Keys {
 
     // MARK: PII Auto-Redaction
 
-    /// Pattern names that are active. Empty = all active.
+    /// Pattern names that are active. Empty = none active, i.e. redaction is off —
+    /// untoggling every pattern in Settings turns the feature off rather than on.
     static let piiEnabledPatterns = Key<[String]>(
         "piiEnabledPatterns",
         default: ["email", "phone_intl", "credit_card", "iban", "jwt", "aws_key", "github_pat", "hex_secret"]

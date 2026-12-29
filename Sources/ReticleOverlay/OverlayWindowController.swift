@@ -60,7 +60,10 @@ public final class OverlayWindowController {
         let ptH = CGFloat(image.height) / scaleFactor
 
         // Constrain editor window to 80% of the main screen
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else {
+            tearDown(result: .cancelled)
+            return
+        }
         let maxW = screen.visibleFrame.width  * 0.85
         let maxH = screen.visibleFrame.height * 0.85
         let fitScale = min(1.0, min(maxW / ptW, maxH / ptH))
@@ -74,7 +77,9 @@ public final class OverlayWindowController {
 
         let window = NSWindow(
             contentRect: winFrame,
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            // Fixed size: annotations are stored in view points, so resizing
+            // the window would move them relative to the image.
+            styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered, defer: false
         )
         window.title = "Edit Image — Reticle"
@@ -94,7 +99,8 @@ public final class OverlayWindowController {
         window.makeFirstResponder(view)
 
         // Pre-select the entire image so annotation tools are immediately active
-        viewModel.selectionRect = NSRect(x: 0, y: 0, width: ptW, height: ptH)
+        // (the view's size, not the image's: a large image is shown scaled down).
+        viewModel.selectionRect = view.bounds
 
         // Add toolbar (editor always shows toolbar)
         addToolbar(to: window, screen: screen)
@@ -104,9 +110,24 @@ public final class OverlayWindowController {
 
         overlayViews.append(view)
         editorWindow = window
+        editorScale = scaleFactor
+
+        // The close button has to end the edit.  Without this the caller waited
+        // forever, and every later capture was refused as "already capturing".
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: window, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.finishIntent = self.viewModel.finishIntent
+                self.tearDown(result: .cancelled)
+            }
+        }
     }
 
     private var editorWindow: NSWindow?
+    private var editorScale: CGFloat?
+    private var closeObserver: NSObjectProtocol?
 
     // MARK: - Present
 
@@ -139,6 +160,10 @@ public final class OverlayWindowController {
             if !windowPickerMode, frame == cursorScreen?.frame ?? frame {
                 addToolbar(to: window, screen: NSScreen.screens.first(where: { $0.frame == frame }))
             }
+        }
+        guard !windows.isEmpty else {
+            tearDown(result: .cancelled)
+            return
         }
         NSCursor.crosshair.set()
     }
@@ -235,10 +260,14 @@ public final class OverlayWindowController {
     }
 
     private func tearDown(result: OverlayResult) {
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+        closeObserver = nil
+        helpObserver = nil
         windows.forEach { $0.orderOut(nil) }
         windows.removeAll()
         editorWindow?.orderOut(nil)
         editorWindow = nil
+        editorScale = nil
         overlayViews.forEach { $0.stopAnimations() }
         overlayViews.removeAll()
         toolbarHostingView = nil
@@ -253,7 +282,10 @@ public final class OverlayWindowController {
 extension OverlayWindowController: OverlayViewDelegate {
     func overlayView(_ view: OverlayView, didFinish image: CGImage,
                      sourceRect: CGRect, scaleFactor: CGFloat) {
-        finish(with: .captured(image: image, sourceRect: sourceRect, scaleFactor: scaleFactor))
+        // The editor may show a large image scaled down, which says nothing about
+        // the resolution it was captured at.
+        finish(with: .captured(image: image, sourceRect: sourceRect,
+                               scaleFactor: editorScale ?? scaleFactor))
     }
 
     func overlayViewDidCancel(_ view: OverlayView) {

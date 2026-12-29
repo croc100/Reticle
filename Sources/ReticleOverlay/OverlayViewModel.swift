@@ -65,11 +65,11 @@ final class OverlayViewModel: ObservableObject {
 
     // MARK: Undo
 
-    private var undoStack: [[Annotation]] = []
-    private var redoStack: [[Annotation]] = []
+    private var undoStack: [AnnotationSnapshot] = []
+    private var redoStack: [AnnotationSnapshot] = []
 
     func pushUndo() {
-        undoStack.append(annotations)
+        undoStack.append(AnnotationSnapshot(annotations))
         // A fresh edit invalidates anything that was undone before it.
         redoStack.removeAll()
         canUndo = true
@@ -78,16 +78,16 @@ final class OverlayViewModel: ObservableObject {
 
     func undo() {
         guard let last = undoStack.popLast() else { return }
-        redoStack.append(annotations)
-        annotations = last
+        redoStack.append(AnnotationSnapshot(annotations))
+        annotations = last.restore()
         canUndo = !undoStack.isEmpty
         canRedo = true
     }
 
     func redo() {
         guard let next = redoStack.popLast() else { return }
-        undoStack.append(annotations)
-        annotations = next
+        undoStack.append(AnnotationSnapshot(annotations))
+        annotations = next.restore()
         canUndo = true
         canRedo = !redoStack.isEmpty
     }
@@ -129,7 +129,7 @@ final class OverlayViewModel: ObservableObject {
         let cropRect = CGRect(x: px, y: py, width: pw, height: ph)
             .intersection(CGRect(x: 0, y: 0, width: CGFloat(baseCGImage.width), height: imageH))
         guard !cropRect.isEmpty,
-              let cropped = baseCGImage.cropping(to: cropRect) else { return nil }
+              let cropped = baseCGImage.cropping(toBottomLeft: cropRect) else { return nil }
 
         let w = cropped.width   // output dimensions match the crop exactly — zero resampling
         let h = cropped.height
@@ -150,7 +150,7 @@ final class OverlayViewModel: ObservableObject {
         // Draw base: 1:1 pixel copy, no scaling whatsoever.
         ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: w, height: h))
 
-        // ── 2. Effect annotations (blur / pixelate / blackout / magnify) ────────
+        // ── 2. Effect annotations (blur / pixelate / magnify) ────────
         let pixelOrigin = CGPoint(x: px, y: py)    // already rounded
         for ann in annotations {
             let relPixelRect = pixelRelative(ann: ann, sel: sel, scale: scaleFactor)
@@ -170,10 +170,6 @@ final class OverlayViewModel: ObservableObject {
                     ctx.draw(pixelatedCG, in: relPixelRect)
                 }
 
-            } else if ann is BlackoutAnnotation {
-                ctx.setFillColor(CGColor.black)
-                ctx.fill(relPixelRect)
-
             } else if let mag = ann as? MagnifyAnnotation {
                 let srcW = relPixelRect.width  / mag.scale
                 let srcH = relPixelRect.height / mag.scale
@@ -181,7 +177,7 @@ final class OverlayViewModel: ObservableObject {
                     x: relPixelRect.midX + pixelOrigin.x - srcW / 2,
                     y: relPixelRect.midY + pixelOrigin.y - srcH / 2,
                     width: srcW, height: srcH)
-                if let magCropped = baseCGImage.cropping(to: absSrc) {
+                if let magCropped = baseCGImage.cropping(toBottomLeft: absSrc) {
                     ctx.saveGState()
                     ctx.addEllipse(in: relPixelRect)
                     ctx.clip()
@@ -210,7 +206,9 @@ final class OverlayViewModel: ObservableObject {
                                    width:  CGFloat(baseCGImage.width)  / scaleFactor,
                                    height: CGFloat(baseCGImage.height) / scaleFactor)
         for ann in annotations {
-            if ann is BlurAnnotation || ann is PixelateAnnotation || ann is BlackoutAnnotation { continue }
+            // Blackout is drawn here, rotation included, so the file hides exactly
+            // what the screen showed hidden.
+            if ann is BlurAnnotation || ann is PixelateAnnotation { continue }
             ann.drawRotated(in: overlayBounds)
         }
 
@@ -245,7 +243,6 @@ final class OverlayViewModel: ObservableObject {
         var r: NSRect?
         if let a = ann as? BlurAnnotation          { r = a.rect }
         else if let a = ann as? PixelateAnnotation { r = a.rect }
-        else if let a = ann as? BlackoutAnnotation { r = a.rect }
         else if let a = ann as? MagnifyAnnotation  { r = a.rect }
         guard let viewRect = r else { return .zero }
 
@@ -268,7 +265,7 @@ final class OverlayViewModel: ObservableObject {
         let imgBounds = CGRect(x: 0, y: 0,
                                width: CGFloat(baseCGImage.width), height: CGFloat(baseCGImage.height))
         let expanded = absolutePixelRect.insetBy(dx: -expand, dy: -expand).intersection(imgBounds)
-        guard !expanded.isEmpty, let cropped = baseCGImage.cropping(to: expanded) else { return nil }
+        guard !expanded.isEmpty, let cropped = baseCGImage.cropping(toBottomLeft: expanded) else { return nil }
 
         let ci = CIImage(cgImage: cropped)
         guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
@@ -285,7 +282,7 @@ final class OverlayViewModel: ObservableObject {
     }
 
     private func applyPixelate(baseCGImage: CGImage, absolutePixelRect: CGRect, scale: Float) -> CGImage? {
-        guard let cropped = baseCGImage.cropping(to: absolutePixelRect) else { return nil }
+        guard let cropped = baseCGImage.cropping(toBottomLeft: absolutePixelRect) else { return nil }
         let ci = CIImage(cgImage: cropped)
         guard let filter = CIFilter(name: "CIPixellate") else { return nil }
         filter.setValue(ci, forKey: kCIInputImageKey)

@@ -4,6 +4,7 @@ import Defaults
 import ReticleCapture
 import ReticleCore
 import ReticleEffects
+import ReticleNaming
 import ReticleOverlay
 import ReticlePipeline
 import ReticleUploaders
@@ -68,6 +69,7 @@ final class CaptureCoordinator: ObservableObject {
     private func exclusive(_ work: @escaping @MainActor () async -> Void) {
         guard !isCapturing else { return }
         isCapturing = true
+        noteCapturedApp()
         Task { @MainActor in
             await work()
             self.isCapturing = false
@@ -200,12 +202,13 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Editor mode
 
+    private var previewScale: CGFloat = 2
+
     /// Opens the editor pre-loaded with an already-captured CGImage.
     /// Used by the thumbnail "Open in Editor" context-menu item.
+    /// `previewScale` is the scale of the capture that thumbnail shows.
     private func openEditorForImage(_ image: CGImage) async {
-        // Guess scale: most captures are @2x; exact value isn't critical for editing.
-        let scale: CGFloat = 2.0
-        let editorResult = await overlay.showEditor(image: image, scaleFactor: scale)
+        let editorResult = await overlay.showEditor(image: image, scaleFactor: previewScale)
         guard case .captured(let edited, let sourceRect, let sf) = editorResult else { return }
         await finalize(image: edited, sourceRect: sourceRect, scaleFactor: sf)
     }
@@ -421,6 +424,7 @@ final class CaptureCoordinator: ObservableObject {
             alert.alertStyle = .warning
             alert.addButton(withTitle: "Open System Settings")
             alert.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
             if alert.runModal() == .alertFirstButtonReturn,
                let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
                 NSWorkspace.shared.open(url)
@@ -452,6 +456,26 @@ final class CaptureCoordinator: ObservableObject {
             let shot = try await capturer.capture(mode: .region(region.rect.cgRect))
             await finalize(image: shot.image, sourceRect: shot.sourceRect, scaleFactor: shot.scaleFactor)
         } catch { showError(error) }
+    }
+
+    // MARK: - File naming
+
+    /// The app being captured, noted before the overlay brings Reticle forward.
+    private var capturedAppName = ""
+
+    private func noteCapturedApp() {
+        let app = NSWorkspace.shared.frontmostApplication
+        let isReticle = app?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+        capturedAppName = isReticle ? "" : app?.localizedName ?? ""
+    }
+
+    private func makeNameParser() -> NameParser {
+        var parser = NameParser(pattern: Defaults[.filenamePattern]) {
+            Defaults[.filenameCounter] += 1
+            return Defaults[.filenameCounter]
+        }
+        parser.processName = capturedAppName
+        return parser
     }
 
     // MARK: - Shared finalize
@@ -519,6 +543,7 @@ final class CaptureCoordinator: ObservableObject {
                 createDirectoryIfNeeded(directory)
                 outputs.append(LocalFileOutput(
                     directory: directory,
+                    nameParser: makeNameParser(),
                     format: Defaults[.outputFormat],
                     jpegQuality: Defaults[.jpegQuality]))
             }
@@ -556,6 +581,7 @@ final class CaptureCoordinator: ObservableObject {
             let finalImage = ctx.finalScreenshot?.image ?? maskedImage
 
             if optSet.contains(.showNotification) {
+                previewScale = scaleFactor
                 thumbnail.show(image: finalImage, savedAt: ctx.outputURLs.first)
             }
             playShutterSound()
@@ -574,7 +600,7 @@ final class CaptureCoordinator: ObservableObject {
 
             // Pin to screen (lives outside the pipeline, so it is handed the result)
             if optSet.contains(.pinToScreen) {
-                PinToScreenPanel.pin(image: finalImage)
+                PinToScreenPanel.pin(image: finalImage, scaleFactor: scaleFactor)
             }
 
             // Uploads — one service, one completion path, for every destination.
@@ -584,7 +610,8 @@ final class CaptureCoordinator: ObservableObject {
             if awaitUpload {
                 if let data = ImageEncoding.pngData(from: finalImage) {
                     let payload = UploadPayload(
-                        data: data, filename: filename, contentType: "image/png")
+                        data: data, filename: UploadService.pngFilename(filename),
+                        contentType: "image/png")
                     uploadedURL = await UploadService.shared.uploadAwaiting(
                         payload, options: optSet, historyID: histItem.id)?.url
                 }
@@ -713,6 +740,11 @@ extension CaptureCoordinator {
         saveToFile: Bool = true,
         upload: Bool = false
     ) async -> CaptureOutcome? {
+        // Same rule as the hotkeys: a second overlay would orphan the first.
+        guard !isCapturing else { return nil }
+        isCapturing = true
+        defer { isCapturing = false }
+        noteCapturedApp()
         var destinations: [String] = []
         if saveToFile { destinations.append("localFile") }
         if upload,
@@ -731,6 +763,9 @@ extension CaptureCoordinator {
 
     /// Picks a region and decodes the codes inside it.
     func scanCodes() async throws -> [QRCodeTool.Barcode] {
+        guard !isCapturing else { return [] }
+        isCapturing = true
+        defer { isCapturing = false }
         guard let image = await pickRegionImage() else { return [] }
         return try await QRCodeTool.decode(image)
     }

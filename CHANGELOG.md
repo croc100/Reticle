@@ -109,6 +109,27 @@ On `main` since 0.5.0, not yet tagged.
   first one stuck on screen. Further presses are now ignored until the capture finishes.
 - A missing Screen Recording permission now shows what to turn on and offers to relaunch,
   instead of a generic "Capture failed".
+- Hotkeys can be removed (Delete) and recording one can be cancelled (Esc). Plain letters are
+  refused, because a global hotkey would stop them from typing, and ⌘A-style shortcuts work.
+- Region captures, blur, pixelate, magnify and the loupe took their pixels from the vertical mirror image of the selected area.
+- A rotated blackout covered a different area in the saved image than on screen.
+- Undo takes back moving, resizing and rotating an annotation, and clicking without dragging no longer adds an invisible one.
+- Settings… in the menu bar did not open on macOS 14 and later.
+- The filename pattern in Settings was ignored, and `%counter%` was always 1.
+- Two captures in the same second no longer overwrite each other.
+- Closing the image editor or the scroll capture window list blocked every capture until relaunch.
+- Automatic redaction no longer hides ordinary numbers such as years, ports and versions.
+- WebP is only offered where macOS can write it; elsewhere it produced a mislabelled PNG or an error.
+- Pinned images appear at their original size, and previews of long captures fit the screen.
+- Clicking the preview of an unsaved capture opens it in the editor instead of doing nothing.
+- The color picker uses the system eyedropper: Escape cancels it, and picking no longer clicks what is underneath.
+- A Shortcut that runs during a capture no longer leaves an overlay stuck on screen.
+- Two SFTP uploads in the same second no longer overwrite each other.
+- Deleting a workflow while editing one could crash Settings.
+- A history file that cannot be read is kept aside instead of being overwritten by the next capture.
+- ⌘⇧V goes back to other apps when clipboard history is turned off.
+- Captures saved as JPEG were uploaded as PNG data under a `.jpg` name.
+- Auto Capture showed as on after a relaunch without running.
 - "Open System Settings" now asks macOS for Screen Recording access first, so Reticle is in the
   list to turn on. Onboarding offers a relaunch and continues where it left off, and no longer
   triggers the system dialog before the permission page. The same page replaces the permission
@@ -121,6 +142,15 @@ On `main` since 0.5.0, not yet tagged.
 - Custom uploader configs (`.sxcu`, which carry API keys in headers, arguments or the URL) and the manual Custom HTTP headers are now kept in the login keychain too, and moved there on first launch.
 - SFTP uploads work with the tools macOS ships. They ran the system curl, which is built without SFTP support, so every upload failed; Reticle now uses the system `sftp` (OpenSSH), which also honours `~/.ssh/config` and ssh-agent and accepts passphrase-protected keys.
 - SFTP uploads verify the server's host key: the server must be in `~/.ssh/known_hosts`, or its SHA256 fingerprint can be pinned in Settings → Pipeline. **Existing setups whose server is not in known_hosts will need one of the two.**
+
+### Capture
+- **Capture Active Window**, **Capture Current Screen** (the one the pointer is on) and
+  **Capture All Screens**
+- S3 uploads work with Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces and MinIO
+- Scroll capture handles sticky headers and footers, and no longer mirrors each strip
+- The overlay opens faster, most noticeably with several displays
+- Captures are copied as PNG as well as TIFF, so Slack, Figma and web apps can paste them
+- Clipboard history keeps compressed images, not full bitmaps
 
 ### Added
 - Vision PII settings UI — per-pattern toggles, redaction style, and blur /

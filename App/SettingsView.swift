@@ -4,6 +4,7 @@ import HotKey
 import ServiceManagement
 import UniformTypeIdentifiers
 import ReticleCore
+import ReticlePipeline
 import ReticleVision
 import ReticleUploaders
 
@@ -21,7 +22,7 @@ struct SettingsView: View {
             OutputTab()
                 .tabItem { Label("Output",    systemImage: "square.and.arrow.down") }
             PipelineTab()
-                .tabItem { Label("Pipeline",  systemImage: "arrow.trianglehead.2.clockwise") }
+                .tabItem { Label("Pipeline",  systemImage: "arrow.triangle.2.circlepath") }
             RegionsTab()
                 .tabItem { Label("Regions",   systemImage: "rectangle.dashed") }
             StaticMaskTab()
@@ -230,6 +231,8 @@ private struct HotkeysTab: View {
                 HotkeyRow(label: "Capture Active Window", keyCode: $activeWinCode,
                           modifiers: $activeWinMods)
                 HotkeyRow(label: "Capture Window…",      keyCode: $winCode,    modifiers: $winMods)
+                Text("Click a shortcut, then press the new keys. Delete removes it, Esc cancels.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -257,11 +260,16 @@ private struct OutputTab: View {
             }
 
             Section("File Format") {
-                Picker("Format", selection: $outputFormat) {
+                Picker("Format", selection: Binding(
+                    get: { LocalFileOutput.canEncode(outputFormat) ? outputFormat : "png" },
+                    set: { outputFormat = $0 }
+                )) {
                     Text("PNG  (lossless)").tag("png")
                     Text("JPEG (smaller)").tag("jpeg")
                     Text("TIFF (uncompressed)").tag("tiff")
-                    Text("WebP (modern)").tag("webp")
+                    if LocalFileOutput.canEncode("webp") {
+                        Text("WebP (modern)").tag("webp")
+                    }
                 }
                 .pickerStyle(.radioGroup)
                 if outputFormat == "jpeg" {
@@ -934,7 +942,8 @@ private struct HotkeyRow: View {
     @State private var isRecording = false
 
     private var displayString: String {
-        guard keyCode > 0, let key = Key(carbonKeyCode: keyCode) else { return "–" }
+        guard HotkeyRules.isAssigned(keyCode: keyCode, modifiers: modifiers),
+              let key = Key(carbonKeyCode: keyCode) else { return "–" }
         return CarbonModifiers.symbol(modifiers) + key.displayName.uppercased()
     }
 
@@ -995,7 +1004,13 @@ private struct HotkeyRecorderView: NSViewRepresentable {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, self.isRecording else { return event }
                 let carbon = CarbonModifiers.fromNSFlags(event.modifierFlags)
-                self.coordinator?.didRecord(keyCode: UInt32(event.keyCode), modifiers: carbon)
+                let code = UInt32(event.keyCode)
+                switch HotkeyRules.interpret(keyCode: code, modifiers: carbon) {
+                case .assign: self.coordinator?.didRecord(keyCode: code, modifiers: carbon)
+                case .clear:  self.coordinator?.didRecord(keyCode: 0, modifiers: 0)
+                case .cancel: break
+                case .reject: NSSound.beep(); return nil
+                }
                 self.stopMonitor()
                 return nil
             }
@@ -1359,10 +1374,31 @@ private struct WorkflowRow: View {
 
     @State private var isRecording = false
 
-    private var idx: Int? { profiles.firstIndex(where: { $0.id == profile.id }) }
+    /// The stored profile, or nil once it has been deleted.
+    private var current: StoredWorkflowProfile? { profiles.first { $0.id == profile.id } }
+
+    /// Looked up by id on every access.  Bindings that captured an index crashed
+    /// when a row above, or this one, was deleted while a field was being edited.
+    private func field<Value>(_ path: WritableKeyPath<StoredWorkflowProfile, Value>) -> Binding<Value> {
+        Binding(
+            get: { (current ?? profile)[keyPath: path] },
+            set: { value in
+                guard let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+                profiles[index][keyPath: path] = value
+            })
+    }
+
+    private func toggle(_ destination: String) {
+        guard let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+        if profiles[index].outputDestinations.contains(destination) {
+            profiles[index].outputDestinations.removeAll { $0 == destination }
+        } else {
+            profiles[index].outputDestinations.append(destination)
+        }
+    }
 
     private var hotkeyLabel: String {
-        guard profile.keyCode > 0,
+        guard HotkeyRules.isAssigned(keyCode: profile.keyCode, modifiers: profile.modifiers),
               let key = Key(carbonKeyCode: profile.keyCode) else { return "–" }
         return CarbonModifiers.symbol(profile.modifiers) + key.displayName.uppercased()
     }
@@ -1372,19 +1408,13 @@ private struct WorkflowRow: View {
 
             // ── Row 1: name  ·  enable  ·  delete ──
             HStack(spacing: 8) {
-                if let i = idx {
-                    TextField("Profile name", text: Binding(
-                        get: { profiles[i].name },
-                        set: { profiles[i].name = $0 }
-                    ))
+                if current != nil {
+                    TextField("Profile name", text: field(\.name))
                     .textFieldStyle(.roundedBorder)
                 }
                 Spacer()
-                if let i = idx {
-                    Toggle("", isOn: Binding(
-                        get: { profiles[i].enabled },
-                        set: { profiles[i].enabled = $0 }
-                    ))
+                if current != nil {
+                    Toggle("", isOn: field(\.enabled))
                     .labelsHidden()
                 }
                 Button(role: .destructive) {
@@ -1402,11 +1432,8 @@ private struct WorkflowRow: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 42, alignment: .trailing)
 
-                if let i = idx {
-                    Picker("", selection: Binding(
-                        get: { profiles[i].captureMode },
-                        set: { profiles[i].captureMode = $0 }
-                    )) {
+                if current != nil {
+                    Picker("", selection: field(\.captureMode)) {
                         Text("Region").tag("region")
                         Text("Window").tag("window")
                         Text("Full Screen").tag("fullScreen")
@@ -1418,16 +1445,10 @@ private struct WorkflowRow: View {
                 Text("Hotkey:")
                     .foregroundStyle(.secondary)
 
-                if let i = idx {
+                if current != nil {
                     HotkeyRecorderView(
-                        keyCode: Binding(
-                            get: { profiles[i].keyCode },
-                            set: { profiles[i].keyCode = $0 }
-                        ),
-                        modifiers: Binding(
-                            get: { profiles[i].modifiers },
-                            set: { profiles[i].modifiers = $0 }
-                        ),
+                        keyCode: field(\.keyCode),
+                        modifiers: field(\.modifiers),
                         isRecording: $isRecording,
                         displayString: hotkeyLabel
                     )
@@ -1438,20 +1459,16 @@ private struct WorkflowRow: View {
             }
 
             // ── Row 3: output destinations ──
-            if let i = idx {
+            if let current {
                 HStack(spacing: 10) {
                     Text("Output:")
                         .foregroundStyle(.secondary)
                         .frame(width: 42, alignment: .trailing)
 
                     ForEach(WorkflowOutputDestination.allCases, id: \.rawValue) { dest in
-                        let selected = profiles[i].outputDestinations.contains(dest.rawValue)
+                        let selected = current.outputDestinations.contains(dest.rawValue)
                         Button {
-                            if selected {
-                                profiles[i].outputDestinations.removeAll { $0 == dest.rawValue }
-                            } else {
-                                profiles[i].outputDestinations.append(dest.rawValue)
-                            }
+                            toggle(dest.rawValue)
                         } label: {
                             Label(dest.label, systemImage: dest.icon)
                                 .padding(.horizontal, 6)

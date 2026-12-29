@@ -260,8 +260,14 @@ final class UploadService {
             return
         }
         upload(
-            UploadPayload(data: data, filename: filename, contentType: "image/png"),
+            UploadPayload(data: data, filename: Self.pngFilename(filename), contentType: "image/png"),
             options: options, historyID: historyID, notifyOnSuccess: notifyOnSuccess)
+    }
+
+    /// Uploads are always PNG, so a capture saved as JPEG must not lend its
+    /// extension to one: hosts serve the file by its name.
+    static func pngFilename(_ filename: String) -> String {
+        (filename as NSString).deletingPathExtension + ".png"
     }
 
     // MARK: - Completion
