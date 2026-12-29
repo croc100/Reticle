@@ -198,6 +198,7 @@ final class ScreenRecorderController: ObservableObject {
 
     private func formattedTimestamp() -> String {
         let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
         df.dateFormat = "yyyy-MM-dd_HHmmss"
         return df.string(from: Date())
     }
@@ -211,6 +212,8 @@ final class ScreenRecorderController: ObservableObject {
         alert.messageText = "Recording failed"
         alert.informativeText = error.localizedDescription
         alert.alertStyle = .warning
+        // A menu bar app is not frontmost, so the alert could open unseen.
+        NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }
 }

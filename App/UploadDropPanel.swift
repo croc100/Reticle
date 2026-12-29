@@ -118,7 +118,8 @@ private final class DropTargetView: NSView {
         isHighlighted = false
         let pasteboard = sender.draggingPasteboard
 
-        if let urls = pasteboard.readObjects(forClasses: [NSURL.self]) as? [URL], !urls.isEmpty {
+        if let urls = pasteboard.readObjects(forClasses: [NSURL.self]) as? [URL],
+           urls.contains(where: \.isFileURL) {
             for url in urls where url.isFileURL {
                 MainActor.assumeIsolated { UploadService.shared.uploadFile(at: url) }
             }
