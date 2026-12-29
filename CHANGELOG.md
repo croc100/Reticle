@@ -111,6 +111,13 @@ On `main` since 0.5.0, not yet tagged.
   instead of a generic "Capture failed".
 - Hotkeys can be removed (Delete) and recording one can be cancelled (Esc). Plain letters are
   refused, because a global hotkey would stop them from typing, and ⌘A-style shortcuts work.
+- The filename pattern in Settings was ignored, and `%counter%` was always 1.
+- Two captures in the same second no longer overwrite each other.
+- Closing the image editor or the scroll capture window list blocked every capture until relaunch.
+- Automatic redaction no longer hides ordinary numbers such as years, ports and versions.
+- WebP is only offered where macOS can write it; elsewhere it produced a mislabelled PNG or an error.
+- Pinned images appear at their original size, and previews of long captures fit the screen.
+- Clicking the preview of an unsaved capture opens it in the editor instead of doing nothing.
 - Captures saved as JPEG were uploaded as PNG data under a `.jpg` name.
 - Auto Capture showed as on after a relaunch without running.
 - "Open System Settings" now asks macOS for Screen Recording access first, so Reticle is in the

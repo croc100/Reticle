@@ -39,7 +39,10 @@ public struct LocalFileOutput: OutputTask {
 
         // Resolve filename: strip any existing extension then add the one that matches the
         // format actually being encoded.
-        let stem = (nameParser.resolve(date: screenshot.capturedAt) as NSString).deletingPathExtension
+        var parser = nameParser
+        parser.imageWidth = screenshot.image.width
+        parser.imageHeight = screenshot.image.height
+        let stem = Self.fileStem(from: parser.resolve(date: screenshot.capturedAt))
         let candidate = dateFolderURL.appendingPathComponent(stem + "." + resolved.pathExtension)
         let outputURL = Self.byAddingSuffixIfTaken(candidate)
 
@@ -47,7 +50,30 @@ public struct LocalFileOutput: OutputTask {
         context.outputURLs.append(outputURL)
     }
 
+    /// Turns a resolved pattern into a name the file system accepts: no
+    /// separators, not hidden, not empty, not too long.
+    static func fileStem(from resolved: String) -> String {
+        let name = resolved as NSString
+        // Only an image extension is dropped, so "Safari 18.2" keeps its ".2".
+        let known: Set<String> = ["png", "jpg", "jpeg", "tif", "tiff", "webp"]
+        var stem = known.contains(name.pathExtension.lowercased())
+            ? name.deletingPathExtension : resolved
+        stem = stem.components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.controlCharacters))
+            .joined(separator: "-")
+            .trimmingCharacters(in: .whitespaces)
+        while stem.hasPrefix(".") { stem.removeFirst() }
+        // The limit is 255 bytes; leave room for a suffix and the extension.
+        while stem.utf8.count > 230 { stem.removeLast() }
+        return stem.isEmpty ? "screenshot" : stem
+    }
+
     // MARK: - Format resolution
+
+    /// Whether this Mac can write `format` ("webp" often cannot be).
+    public static func canEncode(_ format: String) -> Bool {
+        LocalFileOutput(directory: URL(fileURLWithPath: "/"), format: format)
+            .resolvedFormat.pathExtension != "png" || format.lowercased() == "png"
+    }
 
     /// The image type used for encoding, together with the file extension that matches it.
     ///

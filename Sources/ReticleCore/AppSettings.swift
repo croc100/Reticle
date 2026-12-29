@@ -39,6 +39,9 @@ public extension Defaults.Keys {
         default: "%year%-%month%-%day%_%hour%%minute%%second%_%counter%.png"
     )
 
+    /// Number behind %counter%, one higher for every saved capture.
+    static let filenameCounter = Key<Int>("filenameCounter", default: 0)
+
     // MARK: Sound
 
     /// Play shutter sound after a successful capture.

@@ -4,6 +4,7 @@ import Defaults
 import ReticleCapture
 import ReticleCore
 import ReticleEffects
+import ReticleNaming
 import ReticleOverlay
 import ReticlePipeline
 import ReticleUploaders
@@ -68,6 +69,7 @@ final class CaptureCoordinator: ObservableObject {
     private func exclusive(_ work: @escaping @MainActor () async -> Void) {
         guard !isCapturing else { return }
         isCapturing = true
+        noteCapturedApp()
         Task { @MainActor in
             await work()
             self.isCapturing = false
@@ -454,6 +456,26 @@ final class CaptureCoordinator: ObservableObject {
         } catch { showError(error) }
     }
 
+    // MARK: - File naming
+
+    /// The app being captured, noted before the overlay brings Reticle forward.
+    private var capturedAppName = ""
+
+    private func noteCapturedApp() {
+        let app = NSWorkspace.shared.frontmostApplication
+        let isReticle = app?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+        capturedAppName = isReticle ? "" : app?.localizedName ?? ""
+    }
+
+    private func makeNameParser() -> NameParser {
+        var parser = NameParser(pattern: Defaults[.filenamePattern]) {
+            Defaults[.filenameCounter] += 1
+            return Defaults[.filenameCounter]
+        }
+        parser.processName = capturedAppName
+        return parser
+    }
+
     // MARK: - Shared finalize
 
     private let maskRenderer = MaskRenderer()
@@ -519,6 +541,7 @@ final class CaptureCoordinator: ObservableObject {
                 createDirectoryIfNeeded(directory)
                 outputs.append(LocalFileOutput(
                     directory: directory,
+                    nameParser: makeNameParser(),
                     format: Defaults[.outputFormat],
                     jpegQuality: Defaults[.jpegQuality]))
             }
@@ -574,7 +597,7 @@ final class CaptureCoordinator: ObservableObject {
 
             // Pin to screen (lives outside the pipeline, so it is handed the result)
             if optSet.contains(.pinToScreen) {
-                PinToScreenPanel.pin(image: finalImage)
+                PinToScreenPanel.pin(image: finalImage, scaleFactor: scaleFactor)
             }
 
             // Uploads — one service, one completion path, for every destination.
@@ -714,6 +737,7 @@ extension CaptureCoordinator {
         saveToFile: Bool = true,
         upload: Bool = false
     ) async -> CaptureOutcome? {
+        noteCapturedApp()
         var destinations: [String] = []
         if saveToFile { destinations.append("localFile") }
         if upload,

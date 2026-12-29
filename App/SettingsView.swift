@@ -4,6 +4,7 @@ import HotKey
 import ServiceManagement
 import UniformTypeIdentifiers
 import ReticleCore
+import ReticlePipeline
 import ReticleVision
 import ReticleUploaders
 
@@ -259,11 +260,16 @@ private struct OutputTab: View {
             }
 
             Section("File Format") {
-                Picker("Format", selection: $outputFormat) {
+                Picker("Format", selection: Binding(
+                    get: { LocalFileOutput.canEncode(outputFormat) ? outputFormat : "png" },
+                    set: { outputFormat = $0 }
+                )) {
                     Text("PNG  (lossless)").tag("png")
                     Text("JPEG (smaller)").tag("jpeg")
                     Text("TIFF (uncompressed)").tag("tiff")
-                    Text("WebP (modern)").tag("webp")
+                    if LocalFileOutput.canEncode("webp") {
+                        Text("WebP (modern)").tag("webp")
+                    }
                 }
                 .pickerStyle(.radioGroup)
                 if outputFormat == "jpeg" {

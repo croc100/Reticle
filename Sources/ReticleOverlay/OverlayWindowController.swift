@@ -60,7 +60,10 @@ public final class OverlayWindowController {
         let ptH = CGFloat(image.height) / scaleFactor
 
         // Constrain editor window to 80% of the main screen
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else {
+            tearDown(result: .cancelled)
+            return
+        }
         let maxW = screen.visibleFrame.width  * 0.85
         let maxH = screen.visibleFrame.height * 0.85
         let fitScale = min(1.0, min(maxW / ptW, maxH / ptH))
@@ -104,9 +107,22 @@ public final class OverlayWindowController {
 
         overlayViews.append(view)
         editorWindow = window
+
+        // The close button has to end the edit.  Without this the caller waited
+        // forever, and every later capture was refused as "already capturing".
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: window, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.finishIntent = self.viewModel.finishIntent
+                self.tearDown(result: .cancelled)
+            }
+        }
     }
 
     private var editorWindow: NSWindow?
+    private var closeObserver: NSObjectProtocol?
 
     // MARK: - Present
 
@@ -139,6 +155,10 @@ public final class OverlayWindowController {
             if !windowPickerMode, frame == cursorScreen?.frame ?? frame {
                 addToolbar(to: window, screen: NSScreen.screens.first(where: { $0.frame == frame }))
             }
+        }
+        guard !windows.isEmpty else {
+            tearDown(result: .cancelled)
+            return
         }
         NSCursor.crosshair.set()
     }
@@ -235,6 +255,9 @@ public final class OverlayWindowController {
     }
 
     private func tearDown(result: OverlayResult) {
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+        closeObserver = nil
+        helpObserver = nil
         windows.forEach { $0.orderOut(nil) }
         windows.removeAll()
         editorWindow?.orderOut(nil)
