@@ -21,6 +21,7 @@ struct MenuBarMenuView: View {
     @Default(.activeWindowHotkeyMods)    var activeWinMods
     @ObservedObject private var autoCapture = AutoCaptureManager.shared
     @Default(.dropZoneVisible) var dropZoneVisible
+    @Default(.clipboardHistoryEnabled) var clipboardHistoryEnabled
     @ObservedObject private var uploads = UploadActivityCenter.shared
 
     /// "Uploads…" gains a live count while anything is in flight.
@@ -133,17 +134,13 @@ struct MenuBarMenuView: View {
         Divider()
 
         Button("Capture History…") { CaptureHistoryPanel.shared.toggle() }
-        Button("Clipboard History    ⌘⇧V") { ClipboardHistoryPanel.shared.toggle() }
+        Button(clipboardHistoryEnabled ? "Clipboard History    ⌘⇧V" : "Clipboard History") { ClipboardHistoryPanel.shared.toggle() }
 
         Divider()
 
         Button("Settings…") {
-            // Activate first, then show settings — the menu needs to dismiss before
-            // the window can reliably come to front in an accessory-policy app.
-            DispatchQueue.main.async {
-                NSApp.activate(ignoringOtherApps: true)
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-            }
+            // The menu has to dismiss before a window can come to the front.
+            DispatchQueue.main.async { SettingsOpener.open() }
         }
         .keyboardShortcut(",", modifiers: .command)
 

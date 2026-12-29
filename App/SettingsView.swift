@@ -22,7 +22,7 @@ struct SettingsView: View {
             OutputTab()
                 .tabItem { Label("Output",    systemImage: "square.and.arrow.down") }
             PipelineTab()
-                .tabItem { Label("Pipeline",  systemImage: "arrow.trianglehead.2.clockwise") }
+                .tabItem { Label("Pipeline",  systemImage: "arrow.triangle.2.circlepath") }
             RegionsTab()
                 .tabItem { Label("Regions",   systemImage: "rectangle.dashed") }
             StaticMaskTab()
