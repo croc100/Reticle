@@ -230,6 +230,8 @@ private struct HotkeysTab: View {
                 HotkeyRow(label: "Capture Active Window", keyCode: $activeWinCode,
                           modifiers: $activeWinMods)
                 HotkeyRow(label: "Capture Window…",      keyCode: $winCode,    modifiers: $winMods)
+                Text("Click a shortcut, then press the new keys. Delete removes it, Esc cancels.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -934,7 +936,8 @@ private struct HotkeyRow: View {
     @State private var isRecording = false
 
     private var displayString: String {
-        guard keyCode > 0, let key = Key(carbonKeyCode: keyCode) else { return "–" }
+        guard HotkeyRules.isAssigned(keyCode: keyCode, modifiers: modifiers),
+              let key = Key(carbonKeyCode: keyCode) else { return "–" }
         return CarbonModifiers.symbol(modifiers) + key.displayName.uppercased()
     }
 
@@ -995,7 +998,13 @@ private struct HotkeyRecorderView: NSViewRepresentable {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, self.isRecording else { return event }
                 let carbon = CarbonModifiers.fromNSFlags(event.modifierFlags)
-                self.coordinator?.didRecord(keyCode: UInt32(event.keyCode), modifiers: carbon)
+                let code = UInt32(event.keyCode)
+                switch HotkeyRules.interpret(keyCode: code, modifiers: carbon) {
+                case .assign: self.coordinator?.didRecord(keyCode: code, modifiers: carbon)
+                case .clear:  self.coordinator?.didRecord(keyCode: 0, modifiers: 0)
+                case .cancel: break
+                case .reject: NSSound.beep(); return nil
+                }
                 self.stopMonitor()
                 return nil
             }
@@ -1362,7 +1371,7 @@ private struct WorkflowRow: View {
     private var idx: Int? { profiles.firstIndex(where: { $0.id == profile.id }) }
 
     private var hotkeyLabel: String {
-        guard profile.keyCode > 0,
+        guard HotkeyRules.isAssigned(keyCode: profile.keyCode, modifiers: profile.modifiers),
               let key = Key(carbonKeyCode: profile.keyCode) else { return "–" }
         return CarbonModifiers.symbol(profile.modifiers) + key.displayName.uppercased()
     }

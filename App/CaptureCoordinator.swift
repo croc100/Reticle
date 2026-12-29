@@ -584,7 +584,8 @@ final class CaptureCoordinator: ObservableObject {
             if awaitUpload {
                 if let data = ImageEncoding.pngData(from: finalImage) {
                     let payload = UploadPayload(
-                        data: data, filename: filename, contentType: "image/png")
+                        data: data, filename: UploadService.pngFilename(filename),
+                        contentType: "image/png")
                     uploadedURL = await UploadService.shared.uploadAwaiting(
                         payload, options: optSet, historyID: histItem.id)?.url
                 }

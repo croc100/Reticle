@@ -160,13 +160,15 @@ struct MenuBarMenuView: View {
 
     /// Builds a menu label like "Capture Region      ⌘⇧2" using live Defaults values.
     private func hotkeyLabel(_ title: String, keyCode: UInt32, mods: UInt32) -> String {
-        guard keyCode > 0, let key = Key(carbonKeyCode: keyCode) else { return title }
+        guard HotkeyRules.isAssigned(keyCode: keyCode, modifiers: mods),
+              let key = Key(carbonKeyCode: keyCode) else { return title }
         let shortcut = CarbonModifiers.symbol(mods) + key.displayName.uppercased()
         return title.padding(toLength: max(title.count, 24), withPad: " ", startingAt: 0) + shortcut
     }
 
     private func workflowLabel(_ profile: StoredWorkflowProfile) -> String {
-        guard profile.keyCode > 0, let key = Key(carbonKeyCode: profile.keyCode) else {
+        guard HotkeyRules.isAssigned(keyCode: profile.keyCode, modifiers: profile.modifiers),
+              let key = Key(carbonKeyCode: profile.keyCode) else {
             return profile.name
         }
         let mods = CarbonModifiers.symbol(profile.modifiers)

@@ -74,7 +74,8 @@ final class HotkeyManager {
 
     func registerWorkflowHotKeys() {
         workflowHotKeys.removeAll()
-        for profile in Defaults[.workflowProfiles] where profile.enabled && profile.keyCode > 0 {
+        for profile in Defaults[.workflowProfiles] where profile.enabled
+            && HotkeyRules.isAssigned(keyCode: profile.keyCode, modifiers: profile.modifiers) {
             let id = profile.id
             if let hk = makeHotKey(keyCode: profile.keyCode, modifiers: profile.modifiers,
                                    handler: { [weak self] in self?.onWorkflow?(id) }) {
@@ -126,7 +127,8 @@ final class HotkeyManager {
     // MARK: - Factory
 
     private func makeHotKey(keyCode: UInt32, modifiers: UInt32, handler: @escaping () -> Void) -> HotKey? {
-        guard keyCode > 0, let key = Key(carbonKeyCode: keyCode) else { return nil }
+        guard HotkeyRules.isAssigned(keyCode: keyCode, modifiers: modifiers),
+              let key = Key(carbonKeyCode: keyCode) else { return nil }
         let flags = CarbonModifiers.toNSFlags(modifiers)
         let hk = HotKey(key: key, modifiers: flags)
         hk.keyDownHandler = handler

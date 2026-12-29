@@ -109,6 +109,10 @@ On `main` since 0.5.0, not yet tagged.
   first one stuck on screen. Further presses are now ignored until the capture finishes.
 - A missing Screen Recording permission now shows what to turn on and offers to relaunch,
   instead of a generic "Capture failed".
+- Hotkeys can be removed (Delete) and recording one can be cancelled (Esc). Plain letters are
+  refused, because a global hotkey would stop them from typing, and ⌘A-style shortcuts work.
+- Captures saved as JPEG were uploaded as PNG data under a `.jpg` name.
+- Auto Capture showed as on after a relaunch without running.
 - "Open System Settings" now asks macOS for Screen Recording access first, so Reticle is in the
   list to turn on. Onboarding offers a relaunch and continues where it left off, and no longer
   triggers the system dialog before the permission page. The same page replaces the permission
@@ -121,6 +125,15 @@ On `main` since 0.5.0, not yet tagged.
 - Custom uploader configs (`.sxcu`, which carry API keys in headers, arguments or the URL) and the manual Custom HTTP headers are now kept in the login keychain too, and moved there on first launch.
 - SFTP uploads work with the tools macOS ships. They ran the system curl, which is built without SFTP support, so every upload failed; Reticle now uses the system `sftp` (OpenSSH), which also honours `~/.ssh/config` and ssh-agent and accepts passphrase-protected keys.
 - SFTP uploads verify the server's host key: the server must be in `~/.ssh/known_hosts`, or its SHA256 fingerprint can be pinned in Settings → Pipeline. **Existing setups whose server is not in known_hosts will need one of the two.**
+
+### Capture
+- **Capture Active Window**, **Capture Current Screen** (the one the pointer is on) and
+  **Capture All Screens**
+- S3 uploads work with Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces and MinIO
+- Scroll capture handles sticky headers and footers, and no longer mirrors each strip
+- The overlay opens faster, most noticeably with several displays
+- Captures are copied as PNG as well as TIFF, so Slack, Figma and web apps can paste them
+- Clipboard history keeps compressed images, not full bitmaps
 
 ### Added
 - Vision PII settings UI — per-pattern toggles, redaction style, and blur /
