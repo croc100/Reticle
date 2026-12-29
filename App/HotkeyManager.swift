@@ -49,10 +49,7 @@ final class HotkeyManager {
             modifiers: Defaults[.fullscreenHotkeyMods]
         ) { [weak self] in self?.onCaptureFullScreen?() }
 
-        // ⌘⇧V — clipboard history (hardcoded); 768 = Carbon cmdKey|shiftKey
-        clipboardHotKey = makeHotKey(keyCode: 9, modifiers: 768) {
-            [weak self] in self?.onClipboardHistory?()
-        }
+        registerClipboardHotKey()
 
         lastRegionHotKey = makeHotKey(
             keyCode: Defaults[.lastRegionHotkeyKeyCode],
@@ -70,6 +67,19 @@ final class HotkeyManager {
         ) { [weak self] in self?.onCaptureActiveWindow?() }
 
         registerWorkflowHotKeys()
+    }
+
+    /// ⌘⇧V, fixed.  Only taken while clipboard history is on: other apps use it
+    /// for "paste and match style", which a registered hotkey blocks everywhere.
+    private func registerClipboardHotKey() {
+        guard Defaults[.clipboardHistoryEnabled] else {
+            clipboardHotKey = nil
+            return
+        }
+        // 768 = Carbon cmdKey|shiftKey
+        clipboardHotKey = makeHotKey(keyCode: 9, modifiers: 768) { [weak self] in
+            self?.onClipboardHistory?()
+        }
     }
 
     func registerWorkflowHotKeys() {
@@ -117,6 +127,9 @@ final class HotkeyManager {
                     keyCode: Defaults[.activeWindowHotkeyKeyCode],
                     modifiers: Defaults[.activeWindowHotkeyMods]
                 ) { [weak self] in self?.onCaptureActiveWindow?() }
+            },
+            Defaults.observe(.clipboardHistoryEnabled) { [weak self] _ in
+                self?.registerClipboardHotKey()
             },
             Defaults.observe(.workflowProfiles) { [weak self] _ in
                 self?.registerWorkflowHotKeys()

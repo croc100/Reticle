@@ -89,6 +89,11 @@ final class CaptureHistoryManager: ObservableObject {
             items = try JSONDecoder().decode([HistoryItem].self, from: data)
         } catch {
             print("[CaptureHistory] load error: \(error)")
+            // The next capture writes this file again; keep what could not be
+            // read instead of replacing the whole history with one entry.
+            let backup = storageURL.deletingLastPathComponent()
+                .appendingPathComponent("captureHistory-unreadable-\(Int(Date().timeIntervalSince1970)).json")
+            try? FileManager.default.moveItem(at: storageURL, to: backup)
         }
     }
 

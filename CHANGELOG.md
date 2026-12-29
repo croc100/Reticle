@@ -121,6 +121,9 @@ On `main` since 0.5.0, not yet tagged.
 - The color picker uses the system eyedropper: Escape cancels it, and picking no longer clicks what is underneath.
 - A Shortcut that runs during a capture no longer leaves an overlay stuck on screen.
 - Two SFTP uploads in the same second no longer overwrite each other.
+- Deleting a workflow while editing one could crash Settings.
+- A history file that cannot be read is kept aside instead of being overwritten by the next capture.
+- ⌘⇧V goes back to other apps when clipboard history is turned off.
 - Captures saved as JPEG were uploaded as PNG data under a `.jpg` name.
 - Auto Capture showed as on after a relaunch without running.
 - "Open System Settings" now asks macOS for Screen Recording access first, so Reticle is in the
