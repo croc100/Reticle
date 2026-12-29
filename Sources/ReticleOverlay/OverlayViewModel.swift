@@ -65,11 +65,11 @@ final class OverlayViewModel: ObservableObject {
 
     // MARK: Undo
 
-    private var undoStack: [[Annotation]] = []
-    private var redoStack: [[Annotation]] = []
+    private var undoStack: [AnnotationSnapshot] = []
+    private var redoStack: [AnnotationSnapshot] = []
 
     func pushUndo() {
-        undoStack.append(annotations)
+        undoStack.append(AnnotationSnapshot(annotations))
         // A fresh edit invalidates anything that was undone before it.
         redoStack.removeAll()
         canUndo = true
@@ -78,16 +78,16 @@ final class OverlayViewModel: ObservableObject {
 
     func undo() {
         guard let last = undoStack.popLast() else { return }
-        redoStack.append(annotations)
-        annotations = last
+        redoStack.append(AnnotationSnapshot(annotations))
+        annotations = last.restore()
         canUndo = !undoStack.isEmpty
         canRedo = true
     }
 
     func redo() {
         guard let next = redoStack.popLast() else { return }
-        undoStack.append(annotations)
-        annotations = next
+        undoStack.append(AnnotationSnapshot(annotations))
+        annotations = next.restore()
         canUndo = true
         canRedo = !redoStack.isEmpty
     }
@@ -150,7 +150,7 @@ final class OverlayViewModel: ObservableObject {
         // Draw base: 1:1 pixel copy, no scaling whatsoever.
         ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: w, height: h))
 
-        // ── 2. Effect annotations (blur / pixelate / blackout / magnify) ────────
+        // ── 2. Effect annotations (blur / pixelate / magnify) ────────
         let pixelOrigin = CGPoint(x: px, y: py)    // already rounded
         for ann in annotations {
             let relPixelRect = pixelRelative(ann: ann, sel: sel, scale: scaleFactor)
@@ -169,10 +169,6 @@ final class OverlayViewModel: ObservableObject {
                                                    scale: Float(pix.pixelSize * scaleFactor / 4)) {
                     ctx.draw(pixelatedCG, in: relPixelRect)
                 }
-
-            } else if ann is BlackoutAnnotation {
-                ctx.setFillColor(CGColor.black)
-                ctx.fill(relPixelRect)
 
             } else if let mag = ann as? MagnifyAnnotation {
                 let srcW = relPixelRect.width  / mag.scale
@@ -210,7 +206,9 @@ final class OverlayViewModel: ObservableObject {
                                    width:  CGFloat(baseCGImage.width)  / scaleFactor,
                                    height: CGFloat(baseCGImage.height) / scaleFactor)
         for ann in annotations {
-            if ann is BlurAnnotation || ann is PixelateAnnotation || ann is BlackoutAnnotation { continue }
+            // Blackout is drawn here, rotation included, so the file hides exactly
+            // what the screen showed hidden.
+            if ann is BlurAnnotation || ann is PixelateAnnotation { continue }
             ann.drawRotated(in: overlayBounds)
         }
 
@@ -245,7 +243,6 @@ final class OverlayViewModel: ObservableObject {
         var r: NSRect?
         if let a = ann as? BlurAnnotation          { r = a.rect }
         else if let a = ann as? PixelateAnnotation { r = a.rect }
-        else if let a = ann as? BlackoutAnnotation { r = a.rect }
         else if let a = ann as? MagnifyAnnotation  { r = a.rect }
         guard let viewRect = r else { return .zero }
 

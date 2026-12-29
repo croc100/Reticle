@@ -34,6 +34,7 @@ final class OverlayView: NSView {
     /// Multi-select set — populated by Shift+click in the select tool.
     private var selectedAnnotations: Set<ObjectIdentifier> = []
     private var moveOrigin: NSPoint?
+    private var dragDidPushUndo = false
     private var activeHandle: Int?   // 0-7 = rect handle index, 10-11 = line endpoint index
     private var hoveredHandle: Int? = nil  // index of handle under cursor (for hover glow)
 
@@ -1143,6 +1144,8 @@ final class OverlayView: NSView {
         case .select:
             guard let ann = selectedAnnotation, let o = moveOrigin else { break }
             let dx = cur.x - o.x; let dy = cur.y - o.y; moveOrigin = cur
+            // Once per drag, before anything moves, so ⌘Z takes back the whole drag.
+            if !dragDidPushUndo { vm.pushUndo(); dragDidPushUndo = true }
             if let h = activeHandle {
                 if h == 20 {
                     // Rotation handle: compute visual clockwise angle from center → mouse
@@ -1256,11 +1259,14 @@ final class OverlayView: NSView {
             }
             clickedWindowRect = nil; liveSelectionRect = nil
         case .select:
-            moveOrigin = nil; activeHandle = nil
+            moveOrigin = nil; activeHandle = nil; dragDidPushUndo = false
         case .pen, .freehandArrow:
             break
         case .ruler, .rect, .ellipse, .line, .arrow, .highlight, .blur, .pixelate, .blackout, .spotlight, .magnify:
-            if let ann = inProgressAnnotation {
+            // A click without a drag drew nothing worth keeping, or undoing.
+            let end = convert(event.locationInWindow, from: nil)
+            if let ann = inProgressAnnotation, let start = dragStart,
+               hypot(end.x - start.x, end.y - start.y) > 2 {
                 vm.addAnnotation(ann)
                 // Keep the current tool active (sticky/toggle mode) so the user can
                 // draw multiple annotations of the same type without re-clicking the icon.
@@ -1387,6 +1393,7 @@ final class OverlayView: NSView {
         }
         if handleToolShortcut(event) { return }
         if (event.keyCode == 51 || event.keyCode == 117), let vm = viewModel {
+            guard selectedAnnotation != nil || !selectedAnnotations.isEmpty else { return }
             vm.pushUndo()
             if !selectedAnnotations.isEmpty {
                 vm.annotations.removeAll { selectedAnnotations.contains(ObjectIdentifier($0)) }

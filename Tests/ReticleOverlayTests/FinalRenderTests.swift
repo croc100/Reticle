@@ -98,4 +98,30 @@ final class FinalRenderTests: XCTestCase {
         let pixel = try color(result, x: 50, y: 5)
         XCTAssertGreaterThan(pixel.redComponent, pixel.greenComponent)
     }
+
+    /// Turned a quarter, a wide bar stands upright; the file has to agree.
+    func testRotatedBlackoutCoversWhatTheScreenShowed() throws {
+        let model = OverlayViewModel()
+        let bar = BlackoutAnnotation(rect: NSRect(x: 10, y: 45, width: 80, height: 10))
+        bar.rotation = .pi / 2
+        model.annotations = [bar]
+        let result = try XCTUnwrap(model.renderFinalImage(
+            baseCGImage: makeImage(),
+            selectionRect: NSRect(x: 0, y: 0, width: 100, height: 100), scaleFactor: 1))
+        XCTAssertLessThan(try color(result, x: 50, y: 80).greenComponent, 0.1)
+        XCTAssertGreaterThan(try color(result, x: 20, y: 50).greenComponent, 0.5)
+    }
+
+    func testUndoTakesBackAMove() {
+        let model = OverlayViewModel()
+        let box = BlackoutAnnotation(rect: NSRect(x: 0, y: 0, width: 10, height: 10))
+        model.addAnnotation(box)
+        model.pushUndo()
+        box.rect.origin.x = 50
+        model.undo()
+        XCTAssertEqual(box.rect.minX, 0)
+        XCTAssertEqual(model.annotations.count, 1)
+        model.redo()
+        XCTAssertEqual(box.rect.minX, 50)
+    }
 }
