@@ -18,7 +18,7 @@ enum CaptureAreaAppEnum: String, AppEnum {
     static var caseDisplayRepresentations: [CaptureAreaAppEnum: DisplayRepresentation] = [
         .region:     DisplayRepresentation(title: "Region", subtitle: "Pick an area on screen"),
         .window:     DisplayRepresentation(title: "Window", subtitle: "Click a window to capture it"),
-        .fullScreen: DisplayRepresentation(title: "Full Screen", subtitle: "The main display"),
+        .fullScreen: DisplayRepresentation(title: "Full Screen", subtitle: "The screen the pointer is on"),
         .lastRegion: DisplayRepresentation(title: "Last Region", subtitle: "Repeat the previous area"),
     ]
 
@@ -124,7 +124,8 @@ extension CaptureOutcome {
     /// The capture as a file Shortcuts can pass along.
     func intentFile() throws -> IntentFile {
         if let fileURL {
-            return IntentFile(fileURL: fileURL, filename: fileURL.lastPathComponent, type: .png)
+            return IntentFile(fileURL: fileURL, filename: fileURL.lastPathComponent,
+                              type: UTType(filenameExtension: fileURL.pathExtension) ?? .image)
         }
         guard let data = ImageEncoding.pngData(from: image) else {
             throw ReticleIntentError.encodingFailed

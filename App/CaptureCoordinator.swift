@@ -90,7 +90,7 @@ final class CaptureCoordinator: ObservableObject {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return nil }
 
-            let backgrounds = try await captureBackgrounds(for: displays)
+            let backgrounds = try await captureBackgrounds(for: displays, windows: scWindows)
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
             guard case .captured(let image, let sourceRect, let scale) = result else { return nil }
@@ -127,7 +127,7 @@ final class CaptureCoordinator: ObservableObject {
         do {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return nil }
-            let backgrounds = try await captureBackgrounds(for: displays)
+            let backgrounds = try await captureBackgrounds(for: displays, windows: scWindows)
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
             guard case .captured(let image, let rect, _) = result else { return nil }
             return (image, rect)
@@ -176,7 +176,7 @@ final class CaptureCoordinator: ObservableObject {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return }
 
-            let backgrounds = try await captureBackgrounds(for: displays)
+            let backgrounds = try await captureBackgrounds(for: displays, windows: scWindows)
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
             guard case .captured(let image, _, _) = result else { return }
@@ -285,13 +285,13 @@ final class CaptureCoordinator: ObservableObject {
 
             let layout = DisplayLayout.current
             let bounds = layout.bounds
-            let (available, _) = try await provider.fetchContent()
+            let (available, windows) = try await provider.fetchContent()
             let displays = available.filter { layout.placement(of: $0.displayID) != nil }
             guard !displays.isEmpty, !bounds.isEmpty else {
                 throw CaptureError.noMatchingContent
             }
 
-            let shots = try await capturer.capture(displays: displays)
+            let shots = try await capturer.capture(displays: displays, windows: windows)
             let tiles = zip(displays, shots).compactMap { display, shot in
                 layout.placement(of: display.displayID).map {
                     DisplayCompositor.Tile(placement: $0, image: shot.image)
@@ -377,7 +377,7 @@ final class CaptureCoordinator: ObservableObject {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return nil }
 
-            let backgrounds = try await captureBackgrounds(for: displays)
+            let backgrounds = try await captureBackgrounds(for: displays, windows: scWindows)
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows, windowPickerMode: true)
             guard case .captured(let image, let sourceRect, let scale) = result else { return nil }
@@ -405,9 +405,9 @@ final class CaptureCoordinator: ObservableObject {
     /// the last background is in hand, so doing them in turn put the sum of
     /// every display's stream setup between the hotkey and anything on screen.
     private func captureBackgrounds(
-        for displays: [SCDisplay]
+        for displays: [SCDisplay], windows: [SCWindow]
     ) async throws -> [(frame: CGRect, image: CGImage)] {
-        let shots = try await capturer.capture(displays: displays)
+        let shots = try await capturer.capture(displays: displays, windows: windows)
         // `sourceRect` is the display frame the shot was taken from, so the
         // pairing survives even if the list ever comes back short.
         return shots.map { (frame: $0.sourceRect, image: $0.image) }
@@ -683,10 +683,14 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Helpers
 
+    /// Kept while it plays; a sound nobody holds stops at once.
+    private var shutter: NSSound?
+
     private func playShutterSound() {
         guard Defaults[.captureSoundEnabled] else { return }
-        let name = Defaults[.captureSoundName]
-        NSSound(named: name.isEmpty ? "Grab" : name)?.play()
+        guard let url = ShutterSound.url(named: Defaults[.captureSoundName]) else { return }
+        shutter = NSSound(contentsOf: url, byReference: true)
+        shutter?.play()
     }
 
     private func showError(_ error: Error) {

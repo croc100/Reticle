@@ -29,6 +29,7 @@ enum ToolWindow: String {
             backing: .buffered, defer: false)
         window.title = rawValue
         window.contentViewController = NSHostingController(rootView: content)
+        window.setContentSize(NSSize(width: 680, height: 520))
         window.isReleasedWhenClosed = false
         window.center()
         // Closing gives the images back instead of keeping them until quit.

@@ -30,6 +30,7 @@ final class CaptureHistoryPanel: NSPanel {
 private struct HistoryView: View {
     @ObservedObject private var mgr = CaptureHistoryManager.shared
     @State private var query = ""
+    @State private var confirmsClear = false
     private let columns = [GridItem(.adaptive(minimum: 160, maximum: 220), spacing: 12)]
 
     /// Filename, title, destination and uploaded link are all searchable —
@@ -59,8 +60,11 @@ private struct HistoryView: View {
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 220)
                 Spacer()
-                Button("Clear All") {
-                    mgr.clear()
+                Button("Clear All") { confirmsClear = true }
+                .confirmationDialog("Clear the capture history?", isPresented: $confirmsClear) {
+                    Button("Clear History", role: .destructive) { mgr.clear() }
+                } message: {
+                    Text("Saved files stay where they are. Upload and deletion links are lost.")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -126,6 +130,7 @@ private struct HistoryView: View {
                                             NSPasteboard.general.writeObjects([img])
                                         }
                                     }
+                                    .disabled(item.fileURL == nil)
                                     Divider()
                                     Button("Delete", role: .destructive) {
                                         mgr.remove(id: item.id)

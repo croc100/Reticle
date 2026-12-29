@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import ReticleCapture
 
 /// Shows a small floating preview in the bottom-right corner after a capture.
 ///
@@ -126,6 +127,7 @@ public final class ThumbnailController {
         p.isOpaque = false
         p.hasShadow = true
         p.ignoresMouseEvents = false
+        HiddenWindows.add(p)
         return p
     }
 }
@@ -211,9 +213,11 @@ final class ThumbnailHostingView: NSView, NSDraggingSource {
 
     override func rightMouseDown(with event: NSEvent) {
         let menu = NSMenu(title: "")
-        menu.addItem(withTitle: "Open in Preview",
-                     action: #selector(menuOpenPreview), keyEquivalent: "")
-            .target = self
+        if savedURL != nil {
+            menu.addItem(withTitle: "Open in Preview",
+                         action: #selector(menuOpenPreview), keyEquivalent: "")
+                .target = self
+        }
         menu.addItem(withTitle: "Open in Editor",
                      action: #selector(menuOpenEditor), keyEquivalent: "")
             .target = self

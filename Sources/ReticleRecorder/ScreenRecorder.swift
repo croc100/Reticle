@@ -104,7 +104,7 @@ public final class ScreenRecorder: NSObject {
             encoderLock.withLock { gifEncoder = encoder }
         }
 
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let filter = await SCContentFilter.display(display, from: content.windows)
         let scStream = SCStream(filter: filter, configuration: streamConfig, delegate: self)
         try scStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: callbackQueue)
         try await scStream.startCapture()

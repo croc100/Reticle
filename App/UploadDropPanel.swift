@@ -1,5 +1,6 @@
 import AppKit
 import Defaults
+import ReticleCapture
 import UniformTypeIdentifiers
 
 /// ShareX's "Drop here" target: a small floating window that uploads anything
@@ -45,6 +46,7 @@ final class UploadDropPanel: NSObject, NSWindowDelegate {
             let frame = screen.visibleFrame
             created.setFrameOrigin(NSPoint(x: frame.maxX - size.width - 24, y: frame.minY + 24))
         }
+        HiddenWindows.add(created)
         panel = created
         created.orderFrontRegardless()
     }
