@@ -77,7 +77,9 @@ public final class OverlayWindowController {
 
         let window = NSWindow(
             contentRect: winFrame,
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            // Fixed size: annotations are stored in view points, so resizing
+            // the window would move them relative to the image.
+            styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered, defer: false
         )
         window.title = "Edit Image — Reticle"
@@ -97,7 +99,8 @@ public final class OverlayWindowController {
         window.makeFirstResponder(view)
 
         // Pre-select the entire image so annotation tools are immediately active
-        viewModel.selectionRect = NSRect(x: 0, y: 0, width: ptW, height: ptH)
+        // (the view's size, not the image's: a large image is shown scaled down).
+        viewModel.selectionRect = view.bounds
 
         // Add toolbar (editor always shows toolbar)
         addToolbar(to: window, screen: screen)
