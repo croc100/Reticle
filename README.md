@@ -44,7 +44,8 @@ Most macOS screenshot tools are either too simple (built-in Screenshot.app) or t
 | Feature | Status |
 |---|:---:|
 | Region capture (freeze + annotate) | ✅ |
-| Full-screen capture | ✅ |
+| Current screen · all screens | ✅ |
+| Active window (no picker) | ✅ |
 | Per-monitor capture | ✅ |
 | Window capture (click-to-pick) | ✅ |
 | Scrolling screenshot | ✅ |
@@ -53,7 +54,7 @@ Most macOS screenshot tools are either too simple (built-in Screenshot.app) or t
 | Auto capture (interval timer) | ✅ |
 | Capture delay (countdown) | ✅ |
 | ShareX-style instant capture (drag or click) | ✅ |
-| **Screen recording (MP4 / GIF)** | ✅ |
+| **Screen recording — region or screen (MP4 / GIF)** | ✅ |
 
 ### Annotation Tools
 
@@ -130,7 +131,7 @@ query parameters, headers, and the thumbnail and deletion links.
 
 | Feature | Notes |
 |---|---|
-| MP4 (H.264) | Configurable FPS (default 30), 8 Mbps |
+| MP4 (H.264) | Configurable FPS (default 30), full Retina resolution up to 4096 px |
 | Animated GIF | Auto-downscale to 1280 px, 30 s cap |
 | Menu bar timer | Live elapsed time, stop from menu bar |
 | After recording | Copy path · Notification · Reveal in Finder |
