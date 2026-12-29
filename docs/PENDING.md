@@ -1,7 +1,7 @@
 # Pending work
 
 Refreshed 2026-12-29, after the PR backlog landed (#28) together with the site dependency fixes
-(#29), recording (#30), hotkey fixes (#31) and a pass over real defects (#32, #33). **When PR #1 is rebased, drop its copy of this
+(#29), recording (#30), hotkey fixes (#31) and a pass over real defects (#32, #33, #35). **When PR #1 is rebased, drop its copy of this
 file and keep this one.**
 
 **Read this first:** CI covers `swift build`, `swift test` and SwiftLint. It cannot launch the
@@ -34,7 +34,8 @@ Homebrew.
 - [ ] **Paste into Slack, Figma, Pages and Preview.** The clipboard now offers PNG, and TIFF on
   request.
 - [ ] **Clipboard history.** Copy back, upload, pin, OCR and save an image entry.
-- [ ] **Scroll capture** on a page with a sticky header and footer.
+- [ ] **Scroll capture** on a page with a sticky header and footer, of a window that starts out
+  covered by another, and on a second display.
 - [ ] **Recording.** Record twice in a row; record a region on a Retina and on a second display;
   let a GIF run past 30 s; record a screen where nothing moves and check the length.
 - [ ] **Hotkeys.** Record, clear with Delete, cancel with Esc, assign ⌘⌥A.
