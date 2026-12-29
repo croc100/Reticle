@@ -166,6 +166,14 @@ public extension Defaults.Keys {
     /// Show the floating drop target that uploads anything dropped on it.
     static let dropZoneVisible = Key<Bool>("dropZoneVisible", default: false)
 
+    // MARK: Watched Folders
+
+    /// Paths of folders whose new files are uploaded.
+    static let watchedFolders = Key<[String]>("watchedFolders", default: [])
+
+    /// File types to upload from them, such as "png, jpg". Empty means all.
+    static let watchedFolderTypes = Key<String>("watchedFolderTypes", default: "")
+
     // MARK: Watermark
 
     /// Text template for the watermark (supports NameParser tokens such as %year%, %app%, etc.).

@@ -26,6 +26,14 @@ On `main` since 0.5.0, not yet tagged.
 - Capture history records the uploaded link, destination and deletion link, with
   search and copy / open / re-upload actions
 
+### Tools
+- **Watched folders** — new files in a folder are uploaded once they are completely
+  written, set up in Settings → General
+- **Combine Images** and **Split Image**
+- **Beautify Image** — padding, round corners, shadow and a backdrop
+- **Convert Video** to H.264, HEVC or GIF, and **Video Thumbnails** as one sheet
+- **File Checksum** — CRC-32, MD5, SHA-1, SHA-256 and SHA-512, with a field to compare
+
 ### System integration
 - **Services menu** — Upload with Reticle (files · images · text), Pin to Screen
   with Reticle, and Extract Text with Reticle, so a selection in any app can go

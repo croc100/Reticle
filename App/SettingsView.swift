@@ -143,6 +143,8 @@ private struct GeneralTab: View {
                     }
                 }
             }
+
+            WatchedFoldersSection()
         }
         .formStyle(.grouped)
         .padding()

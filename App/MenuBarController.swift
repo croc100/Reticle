@@ -127,6 +127,17 @@ struct MenuBarMenuView: View {
             Button("Scan Region…")             { coordinator.scanQRCode() }
         }
 
+        Menu("Tools") {
+            Button("Combine Images…")   { ToolWindow.combine.show() }
+            Button("Split Image…")      { ToolWindow.split.show() }
+            Button("Beautify Image…")   { ToolWindow.beautify.show() }
+            Divider()
+            Button("Convert Video…")    { ToolWindow.convert.show() }
+            Button("Video Thumbnails…") { ToolWindow.sheet.show() }
+            Divider()
+            Button("File Checksum…")    { ToolWindow.checksum.show() }
+        }
+
         Button(autoCapture.isRunning ? "Stop Auto Capture" : "Start Auto Capture") {
             autoCapture.toggle()
         }
