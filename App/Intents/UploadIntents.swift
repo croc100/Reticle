@@ -73,7 +73,7 @@ struct LastUploadLinkIntent: AppIntent {
 struct StartRecordingIntent: AppIntent {
     static var title: LocalizedStringResource = "Start Screen Recording"
     static var description = IntentDescription(
-        "Starts a Reticle screen recording. Pick the area on screen when it begins.",
+        "Starts recording the screen the pointer is on.",
         categoryName: "Recording")
 
     static var openAppWhenRun: Bool = false

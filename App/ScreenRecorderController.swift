@@ -22,17 +22,32 @@ final class ScreenRecorderController: ObservableObject {
     // MARK: - Private
 
     private let recorder = ScreenRecorder()
+    /// True between the request and the first frame, so a second click in that
+    /// window does not start another one.
+    private var isStarting = false
     private var statusItem: NSStatusItem?
     private var observationTask: Task<Void, Never>?
 
     // MARK: - Actions
 
-    /// Called from the menu. Shows a crosshair picker, then starts recording.
+    private init() {
+        recorder.onEndedByItself = { [weak self] result in
+            guard let self else { return }
+            self.isRecording = false
+            self.removeStatusItem()
+            switch result {
+            case .success(let url):   Task { await self.handleFinished(url: url) }
+            case .failure(let error): self.showError(error)
+            }
+        }
+    }
+
+    /// Records the display the pointer is on.
     func startInteractive() {
         Task { await self.beginRecording(captureRect: nil) }
     }
 
-    /// Starts recording the given rect immediately (for workflow profiles).
+    /// Records `rect`, in AppKit screen coordinates.
     func startRegion(_ rect: CGRect) {
         Task { await self.beginRecording(captureRect: rect) }
     }
@@ -62,7 +77,10 @@ final class ScreenRecorderController: ObservableObject {
     // MARK: - Private: begin
 
     private func beginRecording(captureRect: CGRect?) async {
-        guard !isRecording else { return }
+        guard !isRecording, !isStarting else { return }
+        isStarting = true
+        defer { isStarting = false }
+        lastOutputURL = nil
 
         // Choose output directory and format from user settings
         let format = RecordingFormat(rawValue: Defaults[.recordingFormatRaw]) ?? .mp4

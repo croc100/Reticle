@@ -92,14 +92,27 @@ final class CaptureHistoryManager: ObservableObject {
         }
     }
 
+    /// Writes happen on this queue so a capture never waits for them: with 200
+    /// entries, each inlining a JPEG thumbnail, the file runs to megabytes.
+    /// Serial, so writes land in the order they were made.
+    private let writer = DispatchQueue(label: "com.croc100.Reticle.history", qos: .utility)
+
     private func save() {
-        do {
-            let data = try JSONEncoder().encode(items)
-            try data.write(to: storageURL, options: .atomic)
-        } catch {
-            print("[CaptureHistory] save error: \(error)")
+        let snapshot = items
+        let url = storageURL
+        writer.async {
+            do {
+                let data = try JSONEncoder().encode(snapshot)
+                try data.write(to: url, options: .atomic)
+            } catch {
+                print("[CaptureHistory] save error: \(error)")
+            }
         }
     }
+
+    /// Waits for pending writes, so quitting straight after a capture — or
+    /// after clearing the history — does not lose the change.
+    func flush() { writer.sync {} }
 }
 
 // MARK: - Thumbnail helper
