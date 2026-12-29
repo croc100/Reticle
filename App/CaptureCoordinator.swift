@@ -440,6 +440,7 @@ final class CaptureCoordinator: ObservableObject {
 
             let frame    = window.appKitFrame
             let scale    = ScreenGeometry.screen(containing: frame)?.backingScaleFactor ?? 2.0
+            await WindowRaiser.raise(window)
             let scroller = ScrollCapturer()
             let image    = try await scroller.capture(window: window, scrollToTop: true)
 

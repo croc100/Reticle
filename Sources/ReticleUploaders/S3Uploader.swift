@@ -89,14 +89,21 @@ public struct S3Uploader: Uploader, Sendable {
     }
 
     /// Sends a signed HEAD request to the bucket to verify credentials and connectivity.
-    /// Succeeds on HTTP 200 (OK) or 403 (reachable but access denied — misconfigured permissions).
+    ///
+    /// A 403 is reported as such: a wrong secret looks the same as a key that may
+    /// only upload, and calling both "connected" hid the first.
     public func testConnection() async throws {
         let request = try signedRequest(
             method: "HEAD", key: "", body: Data(), contentType: nil, now: Date()
         )
 
         let http = try await send(request)
-        guard http.statusCode == 200 || http.statusCode == 403 else {
+        guard http.statusCode != 403 else {
+            throw UploadError.invalidConfiguration(
+                "The bucket answered but denied access. Expected for an upload-only key; "
+                    + "otherwise check the access key and secret.")
+        }
+        guard http.statusCode == 200 else {
             throw UploadError.serverError(statusCode: http.statusCode, body: "")
         }
     }
