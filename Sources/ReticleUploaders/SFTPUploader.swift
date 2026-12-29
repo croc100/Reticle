@@ -81,7 +81,8 @@ public struct SFTPUploader: Uploader, Sendable {
     ) async throws -> UploadResult {
         let ext = (payload.filename as NSString).pathExtension
         // The random part keeps two uploads in one second apart, and links unguessable.
-        let filename = "reticle_\(Int(Date().timeIntervalSince1970))_\(UUID().uuidString.prefix(8).lowercased()).\(ext.isEmpty ? "png" : ext.lowercased())"
+        let stem = "reticle_\(Int(Date().timeIntervalSince1970))_\(UUID().uuidString.prefix(8).lowercased())"
+        let filename = "\(stem).\(ext.isEmpty ? "png" : ext.lowercased())"
 
         // Form the link first, so a bad public URL fails before anything is uploaded.
         let base = config.publicBaseURL.isEmpty
