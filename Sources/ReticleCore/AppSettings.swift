@@ -65,6 +65,10 @@ public extension Defaults.Keys {
     static let lastRegionHotkeyMods      = Key<UInt32>("lastRegionHotkeyMods",      default: 0)
     static let windowPickerHotkeyKeyCode = Key<UInt32>("windowPickerHotkeyKeyCode", default: 0)
     static let windowPickerHotkeyMods    = Key<UInt32>("windowPickerHotkeyMods",    default: 0)
+    // Unassigned by default, like the two above: picking a combination for the
+    // user risks colliding with one they or the system already use.
+    static let activeWindowHotkeyKeyCode = Key<UInt32>("activeWindowHotkeyKeyCode", default: 0)
+    static let activeWindowHotkeyMods    = Key<UInt32>("activeWindowHotkeyMods",    default: 0)
 
     // MARK: Capture behaviour
 
@@ -106,6 +110,10 @@ public extension Defaults.Keys {
     static let s3KeyPrefix         = Key<String>("s3KeyPrefix",         default: "")
     static let s3PublicURLTemplate = Key<String>("s3PublicURLTemplate", default: "")
     static let s3PathStyle         = Key<Bool>("s3PathStyle",           default: false)
+    /// Host of an S3-compatible service. Empty means Amazon.
+    static let s3Endpoint          = Key<String>("s3Endpoint",          default: "")
+    /// Raw value of `S3Provider`; drives what Settings pre-fills, nothing else.
+    static let s3ProviderID        = Key<String>("s3ProviderID",        default: "aws")
 
     // MARK: Custom HTTP Upload
 
@@ -262,7 +270,7 @@ public enum AutoCaptureMode: String, CaseIterable, Codable, Sendable, Defaults.S
 
     public var title: String {
         switch self {
-        case .activeScreen: return "Active Screen"
+        case .activeScreen: return "Screen Under Pointer"
         case .fullScreen:   return "Full Screen (All Displays)"
         case .lastRegion:   return "Last Region"
         }

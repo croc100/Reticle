@@ -3,6 +3,8 @@ import CoreMedia
 import CoreGraphics
 import AVFoundation
 import Foundation
+import ReticleCapture
+import ReticleCore
 
 // MARK: - ScreenRecorder
 
@@ -24,6 +26,10 @@ public final class ScreenRecorder: NSObject {
     /// Elapsed recording time, updated every second on the main actor.
     public private(set) var elapsedSeconds: Int = 0
 
+    /// Called when a recording ends without ``stop()`` being called: the GIF
+    /// length limit was reached, or the system ended the stream.
+    public var onEndedByItself: ((Result<URL, any Error>) -> Void)?
+
     // MARK: - Private (main-actor isolated)
 
     private var stream: SCStream?
@@ -41,81 +47,87 @@ public final class ScreenRecorder: NSObject {
 
     /// Begins recording with the provided configuration.
     public func start(config: RecordingConfig) async throws {
-        guard case .idle = state else { return }
+        guard state.canStart else { throw RecordingError.alreadyRecording }
         self.config = config
         state = .recording
         elapsedSeconds = 0
-
-        // Build SCStream filter — capture the main display (or the display
-        // containing the specified rect, if any).
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let display = content.displays.first else {
+        do {
+            try await startStream(config: config)
+        } catch {
+            discardEncoders()
             state = .idle
-            throw RecordingError.noDisplay
+            throw error
         }
-
-        let filter = SCContentFilter(display: display, excludingWindows: [])
-
-        let streamConfig = SCStreamConfiguration()
-        streamConfig.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(config.fps))
-        streamConfig.showsCursor = true
-        streamConfig.pixelFormat = kCVPixelFormatType_32BGRA
-
-        // Crop to the requested rect if provided.
-        // `config.captureRect` is in global screen coordinates; SCStreamConfiguration
-        // expects `sourceRect` in display-local points (origin at the display's top-left).
-        if let rect = config.captureRect {
-            let scale = display.frame.width > 0
-                ? CGFloat(display.width) / display.frame.width
-                : 1.0
-            // Translate global → display-local (handles multi-monitor layouts)
-            let localRect = CGRect(
-                x: rect.minX - display.frame.minX,
-                y: rect.minY - display.frame.minY,
-                width: rect.width,
-                height: rect.height
-            )
-            streamConfig.sourceRect = localRect
-            streamConfig.width  = Int(localRect.width  * scale)
-            streamConfig.height = Int(localRect.height * scale)
-        } else {
-            streamConfig.width  = display.width
-            streamConfig.height = display.height
-        }
-
-        // Make sure dimensions are even (H.264 requirement)
-        streamConfig.width  = streamConfig.width  & ~1
-        streamConfig.height = streamConfig.height & ~1
-
-        // Guard against zero-sized rects after alignment (e.g. 1×1 input → 0×0 after masking)
-        guard streamConfig.width > 0, streamConfig.height > 0 else {
-            state = .idle
-            throw RecordingError.encoderFailure("Capture rect is too small — minimum 2×2 pixels after alignment.")
-        }
-
-        let frameSize = CGSize(width: streamConfig.width, height: streamConfig.height)
-
-        // Set up encoder for chosen format (create first, then assign under lock)
-        switch config.format {
-        case .mp4:
-            let encoder = try MP4Encoder(outputURL: config.outputURL, size: frameSize, fps: config.fps)
-            encoderLock.withLock { mp4Encoder = encoder }
-        case .gif:
-            let encoder = GIFEncoder(outputURL: config.outputURL, fps: config.fps)
-            encoderLock.withLock { gifEncoder = encoder }
-        }
-
-        let scStream = SCStream(filter: filter, configuration: streamConfig, delegate: self)
-        try scStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: callbackQueue)
-        try await scStream.startCapture()
-        stream = scStream
-
         // Elapsed-time ticker
         timer = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 await MainActor.run { self?.elapsedSeconds += 1 }
             }
+        }
+    }
+
+    private func startStream(config: RecordingConfig) async throws {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let display = Self.display(for: config.captureRect, in: content.displays) else {
+            throw RecordingError.noDisplay
+        }
+        guard let geometry = RecordingGeometry(
+            captureRect: config.captureRect,
+            displayFrame: display.appKitFrame,
+            scale: display.backingScaleFactor,
+            limits: config.format == .gif ? .gif : .mp4
+        ) else {
+            throw RecordingError.areaTooSmall
+        }
+
+        let fps = config.format == .gif ? min(config.fps, GIFEncoder.maximumFPS) : config.fps
+        let streamConfig = SCStreamConfiguration()
+        streamConfig.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(1, fps)))
+        streamConfig.showsCursor = true
+        streamConfig.pixelFormat = kCVPixelFormatType_32BGRA
+        streamConfig.scalesToFit = true
+        if let sourceRect = geometry.sourceRect { streamConfig.sourceRect = sourceRect }
+        streamConfig.width = geometry.width
+        streamConfig.height = geometry.height
+
+        // Create the encoder first, then assign it under the lock.
+        switch config.format {
+        case .mp4:
+            let encoder = try MP4Encoder(
+                outputURL: config.outputURL,
+                size: CGSize(width: geometry.width, height: geometry.height),
+                fps: fps)
+            encoderLock.withLock { mp4Encoder = encoder }
+        case .gif:
+            let encoder = GIFEncoder(outputURL: config.outputURL)
+            encoderLock.withLock { gifEncoder = encoder }
+        }
+
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let scStream = SCStream(filter: filter, configuration: streamConfig, delegate: self)
+        try scStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: callbackQueue)
+        try await scStream.startCapture()
+        stream = scStream
+    }
+
+    /// The display showing most of `rect`, or the one the pointer is on.
+    private static func display(for rect: CGRect?, in displays: [SCDisplay]) -> SCDisplay? {
+        guard let rect else {
+            let pointer = DisplayLayout.displayUnderPointer()
+            return displays.first { $0.displayID == pointer } ?? displays.first
+        }
+        func overlap(_ display: SCDisplay) -> CGFloat {
+            let shared = display.appKitFrame.intersection(rect)
+            return shared.isNull ? 0 : shared.width * shared.height
+        }
+        return displays.max { overlap($0) < overlap($1) }
+    }
+
+    private func discardEncoders() {
+        encoderLock.withLock {
+            mp4Encoder = nil
+            gifEncoder = nil
         }
     }
 
@@ -148,7 +160,7 @@ public final class ScreenRecorder: NSObject {
             if let encoder = mp4 {
                 url = try await encoder.finish()
             } else if let encoder = gif {
-                url = try encoder.finish()
+                url = try encoder.finish(endTime: CMClockGetTime(CMClockGetHostTimeClock()).seconds)
             } else {
                 throw RecordingError.encoderFailure("No encoder active.")
             }
@@ -163,17 +175,31 @@ public final class ScreenRecorder: NSObject {
 
     // MARK: - Cancel
 
+    /// Ends the recording and throws away what was recorded.
     public func cancel() {
+        guard case .recording = state else { return }
+        // Not idle until the stream has stopped, so a new recording cannot
+        // start while this one is still delivering frames.
+        state = .encoding
         timer?.cancel()
         timer = nil
         Task {
             try? await stream?.stopCapture()
-            self.stream = nil
-            self.encoderLock.withLock {
-                self.mp4Encoder = nil
-                self.gifEncoder = nil
-            }
-            self.state = .idle
+            stream = nil
+            discardEncoders()
+            if let url = config?.outputURL { try? FileManager.default.removeItem(at: url) }
+            state = .idle
+        }
+    }
+
+    /// Finishes a recording nobody asked to stop, keeping what was recorded.
+    private func endByItself() async {
+        guard case .recording = state else { return }
+        do {
+            let url = try await stop()
+            onEndedByItself?(.success(url))
+        } catch {
+            onEndedByItself?(.failure(error))
         }
     }
 }
@@ -187,7 +213,9 @@ extension ScreenRecorder: SCStreamOutput {
         of type: SCStreamOutputType
     ) {
         guard type == .screen else { return }
-        guard sampleBuffer.isValid else { return }
+        // Idle and blank updates carry no picture, and one of them appended to
+        // the writer fails the whole file.
+        guard sampleBuffer.isValid, sampleBuffer.imageBuffer != nil else { return }
 
         // Copy references under lock, then use outside the lock
         let mp4 = encoderLock.withLock { mp4Encoder }
@@ -202,14 +230,10 @@ extension ScreenRecorder: SCStreamOutput {
                 let image = cgImage(from: pixelBuffer)
             else { return }
             do {
-                try encoder.append(image)
+                try encoder.append(image, at: sampleBuffer.presentationTimeStamp.seconds)
             } catch {
-                // Frame limit exceeded — auto-stop on the main actor so the
-                // UI updates cleanly (same path as a user pressing Stop).
-                Task { @MainActor [weak self] in
-                    guard let self, case .recording = self.state else { return }
-                    _ = try? await self.stop()
-                }
+                // Length limit reached.
+                Task { @MainActor [weak self] in await self?.endByItself() }
             }
         }
     }
@@ -242,10 +266,6 @@ extension ScreenRecorder: SCStreamOutput {
 
 extension ScreenRecorder: SCStreamDelegate {
     nonisolated public func stream(_ stream: SCStream, didStopWithError error: any Error) {
-        Task { @MainActor [weak self] in
-            guard let self, case .recording = self.state else { return }
-            self.state = .failed(error)
-            self.timer?.cancel()
-        }
+        Task { @MainActor [weak self] in await self?.endByItself() }
     }
 }

@@ -36,7 +36,7 @@ final class MP4Encoder {
             AVVideoWidthKey:                Int(size.width),
             AVVideoHeightKey:               Int(size.height),
             AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey:   8_000_000,   // 8 Mbps — good for 1080p screen content
+                AVVideoAverageBitRateKey:   Self.bitRate(for: size),
                 AVVideoProfileLevelKey:     AVVideoProfileLevelH264HighAutoLevel,
                 AVVideoMaxKeyFrameIntervalKey: fps,      // keyframe once per second
             ],
@@ -46,19 +46,24 @@ final class MP4Encoder {
         writer.add(videoInput)
     }
 
+    /// 8 Mbps suits 1080p screen content; larger frames get proportionally more.
+    static func bitRate(for size: CGSize) -> Int {
+        let ratio = (size.width * size.height) / (1920 * 1080)
+        return Int(8_000_000 * min(4, max(1, ratio)))
+    }
+
     // MARK: - Append
 
     /// Feed a raw video sample buffer from `SCStreamOutput`.
     /// Thread-safe — can be called from the SCStream callback queue.
     func append(_ sampleBuffer: CMSampleBuffer) {
-        guard videoInput.isReadyForMoreMediaData else { return }
-
         if !hasStarted {
             let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
             writer.startWriting()
             writer.startSession(atSourceTime: pts)
             hasStarted = true
         }
+        guard videoInput.isReadyForMoreMediaData else { return }
         videoInput.append(sampleBuffer)
     }
 

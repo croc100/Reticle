@@ -9,6 +9,7 @@ import ReticlePipeline
 import ReticleUploaders
 import ReticleVision
 import Foundation
+import ScreenCaptureKit
 
 /// Top-level coordinator — owns the full ShareX-style capture flow.
 @MainActor
@@ -38,15 +39,20 @@ final class CaptureCoordinator: ObservableObject {
     // MARK: - Public actions
 
     func captureWithOverlay()                   { exclusive { _ = await self.runOverlayCapture() } }
-    func captureFullScreen()                    { exclusive { await self.runFullScreen() } }
+    func captureCurrentScreen()                 { exclusive { await self.runCurrentScreen() } }
+    func captureAllScreens()                    { exclusive { await self.runAllScreens() } }
     func captureLastRegion()                    { exclusive { await self.runLastRegion() } }
     func captureWindowPicker()                  { exclusive { await self.runWindowPicker() } }
+    func captureActiveWindow()                  { exclusive { await self.runActiveWindow() } }
     func captureSavedRegion(id: UUID)           { exclusive { await self.runSavedRegion(id: id) } }
     func captureScroll()                        { exclusive { await self.runScrollCapture() } }
     func captureDisplay(displayID: CGDirectDisplayID) { exclusive { await self.runDisplayCapture(displayID: displayID) } }
     func openForEditing()                             { exclusive { await self.runEditorMode() } }
     func runWorkflow(profileID: UUID)                 { exclusive { await self.runWorkflowProfile(id: profileID) } }
     func scanQRCode()                                 { exclusive { await self.runQRScan() } }
+
+    /// Picks a region the way a capture does, then records it.
+    func recordRegion()                               { exclusive { await self.runRegionRecording() } }
 
     // MARK: - One capture at a time
 
@@ -82,11 +88,7 @@ final class CaptureCoordinator: ObservableObject {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return nil }
 
-            var backgrounds: [(frame: CGRect, image: CGImage)] = []
-            for display in displays {
-                let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
-                backgrounds.append((frame: display.appKitFrame, image: shot.image))
-            }
+            let backgrounds = try await captureBackgrounds(for: displays)
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
             guard case .captured(let image, let sourceRect, let scale) = result else { return nil }
@@ -107,20 +109,26 @@ final class CaptureCoordinator: ObservableObject {
         }
     }
 
+    private func runRegionRecording() async {
+        guard !ScreenRecorderController.shared.isRecording,
+              let rect = await pickRegion()?.rect else { return }
+        ScreenRecorderController.shared.startRegion(rect)
+    }
+
     /// Shows the region overlay purely to get an image back — no pipeline, no
     /// saving.  Used by the QR scanner and by automations that only read.
     private func pickRegionImage() async -> CGImage? {
+        await pickRegion()?.image
+    }
+
+    private func pickRegion() async -> (image: CGImage, rect: CGRect)? {
         do {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return nil }
-            var backgrounds: [(frame: CGRect, image: CGImage)] = []
-            for display in displays {
-                let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
-                backgrounds.append((frame: display.appKitFrame, image: shot.image))
-            }
+            let backgrounds = try await captureBackgrounds(for: displays)
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
-            guard case .captured(let image, _, _) = result else { return nil }
-            return image
+            guard case .captured(let image, let rect, _) = result else { return nil }
+            return (image, rect)
         } catch {
             showError(error)
             return nil
@@ -131,7 +139,7 @@ final class CaptureCoordinator: ObservableObject {
     private func runFullScreenCapture(destinations: [String]?, awaitUpload: Bool) async -> CaptureOutcome? {
         do {
             await applyDelay()
-            let shot = try await capturer.capture(mode: .fullScreen(displayID: CGMainDisplayID()))
+            let shot = try await capturer.capture(mode: .fullScreen(displayID: DisplayLayout.displayUnderPointer()))
             return await finalize(
                 image: shot.image, sourceRect: shot.sourceRect, scaleFactor: shot.scaleFactor,
                 profileDestinations: destinations, awaitUpload: awaitUpload)
@@ -166,13 +174,7 @@ final class CaptureCoordinator: ObservableObject {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return }
 
-            var backgrounds: [(frame: CGRect, image: CGImage)] = []
-            for display in displays {
-                let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
-                // Overlay windows are placed with AppKit frames; SCDisplay.frame is Quartz
-                // space and only matches on the primary display.
-                backgrounds.append((frame: display.appKitFrame, image: shot.image))
-            }
+            let backgrounds = try await captureBackgrounds(for: displays)
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
             guard case .captured(let image, _, _) = result else { return }
@@ -191,7 +193,7 @@ final class CaptureCoordinator: ObservableObject {
         switch profile.captureMode {
         case "region":     await runOverlayCapture(profileDestinations: overrideDestinations)
         case "window":     await runWindowPicker(profileDestinations: overrideDestinations)
-        case "fullScreen": await runFullScreen(profileDestinations: overrideDestinations)
+        case "fullScreen": await runCurrentScreen(profileDestinations: overrideDestinations)
         default:           await runOverlayCapture(profileDestinations: overrideDestinations)
         }
     }
@@ -237,20 +239,79 @@ final class CaptureCoordinator: ObservableObject {
     // MARK: - Per-display capture
 
     private func runDisplayCapture(displayID: CGDirectDisplayID) async {
+        await runDisplay(id: displayID)
+    }
+
+    /// Captures the display the pointer is on.
+    ///
+    /// What the screenshot hotkey does.  It used to capture `CGMainDisplayID()`
+    /// regardless of where the pointer was, so on any multi-monitor setup the
+    /// hotkey photographed a screen the user was not looking at.  Timed capture
+    /// came through the same call, which is why its default mode — the one
+    /// labelled "Active Screen" — had never looked at the pointer either.
+    private func runCurrentScreen(profileDestinations: [String]? = nil) async {
+        await runDisplay(id: DisplayLayout.displayUnderPointer(),
+                         profileDestinations: profileDestinations)
+    }
+
+    /// Captures every connected display, laid out as they are arranged, into
+    /// one image.
+    ///
+    /// The canvas is the bounding box of the arrangement, so a staggered or
+    /// L-shaped layout leaves black where no display is.  That is what "all
+    /// displays" has to mean for a single rectangular image.
+    ///
+    /// Composited at the highest scale factor present: upscaling a 1x display
+    /// loses nothing that was there, while flattening everything to 1x would
+    /// throw away half the detail of a Retina one.
+    ///
+    /// Frames come from ``DisplayLayout``, which reads them from `NSScreen` and
+    /// pairs them to captures by display ID.  Deliberately not from
+    /// `SCDisplay.frame`: two comments in this project disagree about which
+    /// coordinate space that is in, and laying displays out is exactly where
+    /// getting it wrong would show.
+    ///
+    /// The displays are captured concurrently from one content query.
+    private func runAllScreens(profileDestinations: [String]? = nil) async {
         do {
             await applyDelay()
-            let shot = try await capturer.capture(mode: .fullScreen(displayID: displayID))
-            await finalize(image: shot.image, sourceRect: shot.sourceRect, scaleFactor: shot.scaleFactor)
+
+            let layout = DisplayLayout.current
+            let bounds = layout.bounds
+            let (available, _) = try await provider.fetchContent()
+            let displays = available.filter { layout.placement(of: $0.displayID) != nil }
+            guard !displays.isEmpty, !bounds.isEmpty else {
+                throw CaptureError.noMatchingContent
+            }
+
+            let shots = try await capturer.capture(displays: displays)
+            let tiles = zip(displays, shots).compactMap { display, shot in
+                layout.placement(of: display.displayID).map {
+                    DisplayCompositor.Tile(placement: $0, image: shot.image)
+                }
+            }
+            let scale = shots.map(\.scaleFactor).max() ?? 1
+
+            let image = try DisplayCompositor.composite(
+                tiles: tiles, size: bounds.size, scale: scale)
+            await finalize(image: image,
+                           sourceRect: bounds,
+                           scaleFactor: scale,
+                           profileDestinations: profileDestinations)
         } catch { showError(error) }
     }
 
-    // MARK: - Full-screen flow
-
-    private func runFullScreen(profileDestinations: [String]? = nil) async {
+    private func runDisplay(
+        id displayID: CGDirectDisplayID,
+        profileDestinations: [String]? = nil
+    ) async {
         do {
             await applyDelay()
-            let shot = try await capturer.capture(mode: .fullScreen(displayID: CGMainDisplayID()))
-            await finalize(image: shot.image, sourceRect: shot.sourceRect, scaleFactor: shot.scaleFactor, profileDestinations: profileDestinations)
+            let shot = try await capturer.capture(mode: .fullScreen(displayID: displayID))
+            await finalize(image: shot.image,
+                           sourceRect: shot.sourceRect,
+                           scaleFactor: shot.scaleFactor,
+                           profileDestinations: profileDestinations)
         } catch { showError(error) }
     }
 
@@ -269,6 +330,33 @@ final class CaptureCoordinator: ObservableObject {
         } catch { showError(error) }
     }
 
+    // MARK: - Active Window
+
+    /// Captures the window you are working in, with no picker.
+    ///
+    /// The frontmost window of the frontmost application, decided from
+    /// ownership and stacking order alone — see ``ActiveWindowChooser``, which
+    /// holds the rules and is deliberately free of coordinates.
+    ///
+    /// The delay runs first, so a delayed capture resolves the window *after*
+    /// the user has finished setting the screen up rather than before.
+    private func runActiveWindow(profileDestinations: [String]? = nil) async {
+        do {
+            await applyDelay()
+            let (_, scWindows) = try await provider.fetchContent()
+            guard let windowID = ActiveWindowLocator.choose(from: scWindows) else {
+                showError(CaptureError.noMatchingContent)
+                return
+            }
+            let shot = try await capturer.capture(mode: .window(windowID))
+            Defaults[.lastCaptureRect] = StoredRect(shot.sourceRect)
+            await finalize(image: shot.image,
+                           sourceRect: shot.sourceRect,
+                           scaleFactor: shot.scaleFactor,
+                           profileDestinations: profileDestinations)
+        } catch { showError(error) }
+    }
+
     // MARK: - Window Picker
 
     @discardableResult
@@ -282,13 +370,7 @@ final class CaptureCoordinator: ObservableObject {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return nil }
 
-            var backgrounds: [(frame: CGRect, image: CGImage)] = []
-            for display in displays {
-                let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
-                // Overlay windows are placed with AppKit frames; SCDisplay.frame is Quartz
-                // space and only matches on the primary display.
-                backgrounds.append((frame: display.appKitFrame, image: shot.image))
-            }
+            let backgrounds = try await captureBackgrounds(for: displays)
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows, windowPickerMode: true)
             guard case .captured(let image, let sourceRect, let scale) = result else { return nil }
@@ -301,6 +383,27 @@ final class CaptureCoordinator: ObservableObject {
             showError(error)
             return nil
         }
+    }
+
+    // MARK: - Overlay backgrounds
+
+    /// Grabs one frozen frame per display for the overlay to draw on.
+    ///
+    /// Takes displays the caller already fetched, so the whole flow costs a
+    /// single `SCShareableContent` query.  Going through `capture(mode:)` here
+    /// instead cost two more per display — a permission probe and a second
+    /// content fetch to look up a display we were already holding.
+    ///
+    /// The displays are captured concurrently; the overlay cannot appear until
+    /// the last background is in hand, so doing them in turn put the sum of
+    /// every display's stream setup between the hotkey and anything on screen.
+    private func captureBackgrounds(
+        for displays: [SCDisplay]
+    ) async throws -> [(frame: CGRect, image: CGImage)] {
+        let shots = try await capturer.capture(displays: displays)
+        // `sourceRect` is the display frame the shot was taken from, so the
+        // pairing survives even if the list ever comes back short.
+        return shots.map { (frame: $0.sourceRect, image: $0.image) }
     }
 
     // MARK: - Scroll Capture
