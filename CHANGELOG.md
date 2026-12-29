@@ -4,7 +4,7 @@ All notable changes to Reticle are documented here.
 
 <!-- This file and site/src/pages/changelog.astro must list the same versions,
      and the newest one has to match CFBundleShortVersionString in
-     App/Info.plist. Scripts/check_versions.py enforces both in CI. -->
+     App/Info.plist. scripts/check_versions.py enforces both in CI. -->
 
 ---
 
