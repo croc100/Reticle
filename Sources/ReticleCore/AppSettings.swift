@@ -39,6 +39,9 @@ public extension Defaults.Keys {
         default: "%year%-%month%-%day%_%hour%%minute%%second%_%counter%.png"
     )
 
+    /// Number behind %counter%, one higher for every saved capture.
+    static let filenameCounter = Key<Int>("filenameCounter", default: 0)
+
     // MARK: Sound
 
     /// Play shutter sound after a successful capture.
@@ -65,6 +68,10 @@ public extension Defaults.Keys {
     static let lastRegionHotkeyMods      = Key<UInt32>("lastRegionHotkeyMods",      default: 0)
     static let windowPickerHotkeyKeyCode = Key<UInt32>("windowPickerHotkeyKeyCode", default: 0)
     static let windowPickerHotkeyMods    = Key<UInt32>("windowPickerHotkeyMods",    default: 0)
+    // Unassigned by default, like the two above: picking a combination for the
+    // user risks colliding with one they or the system already use.
+    static let activeWindowHotkeyKeyCode = Key<UInt32>("activeWindowHotkeyKeyCode", default: 0)
+    static let activeWindowHotkeyMods    = Key<UInt32>("activeWindowHotkeyMods",    default: 0)
 
     // MARK: Capture behaviour
 
@@ -102,10 +109,14 @@ public extension Defaults.Keys {
     static let s3Bucket            = Key<String>("s3Bucket",            default: "")
     static let s3Region            = Key<String>("s3Region",            default: "us-east-1")
     static let s3AccessKeyID       = Key<String>("s3AccessKeyID",       default: "")
-    static let s3SecretAccessKey   = Key<String>("s3SecretAccessKey",   default: "")
+    // The secret access key lives in the keychain — see Secrets / SecretKey.s3SecretAccessKey.
     static let s3KeyPrefix         = Key<String>("s3KeyPrefix",         default: "")
     static let s3PublicURLTemplate = Key<String>("s3PublicURLTemplate", default: "")
     static let s3PathStyle         = Key<Bool>("s3PathStyle",           default: false)
+    /// Host of an S3-compatible service. Empty means Amazon.
+    static let s3Endpoint          = Key<String>("s3Endpoint",          default: "")
+    /// Raw value of `S3Provider`; drives what Settings pre-fills, nothing else.
+    static let s3ProviderID        = Key<String>("s3ProviderID",        default: "aws")
 
     // MARK: Custom HTTP Upload
 
@@ -113,8 +124,47 @@ public extension Defaults.Keys {
     static let customHTTPURL             = Key<String>("customHTTPURL",             default: "")
     static let customHTTPFileField       = Key<String>("customHTTPFileField",       default: "file")
     static let customHTTPResponsePath    = Key<String>("customHTTPResponsePath",    default: "")
-    /// Newline-separated "Key: Value" pairs.
-    static let customHTTPHeadersRaw      = Key<String>("customHTTPHeadersRaw",      default: "")
+    // Headers ("Key: Value" per line) live in the keychain — see SecretKey.customHTTPHeaders.
+
+    // MARK: Custom Uploaders (ShareX .sxcu)
+
+    /// Named custom upload destinations, imported from `.sxcu` files or typed in.
+    static let customUploaders = Key<[StoredCustomUploader]>("customUploaders", default: [])
+
+    /// `id` of the custom uploader the Custom HTTP destination should use.
+    /// Empty string = use the manual Custom HTTP fields above.
+    static let activeCustomUploaderID = Key<String>("activeCustomUploaderID", default: "")
+
+    // MARK: URL Shortener
+
+    /// Raw value of `ShortenerService`: "none", "isgd", "vgd", "tinyURL", "custom".
+    static let urlShortenerService = Key<String>("urlShortenerService", default: "none")
+    /// Request URL for the custom shortener, with `{url}` for the long link.
+    static let customShortenerURLTemplate = Key<String>("customShortenerURLTemplate", default: "")
+    /// Where the short link sits in the reply, e.g. `{json:shorturl}`. Empty = whole body.
+    static let customShortenerResponseTemplate = Key<String>("customShortenerResponseTemplate", default: "")
+
+    // MARK: Spotlight
+
+    /// Publish captures to Spotlight so they are searchable from anywhere.
+    static let spotlightIndexingEnabled = Key<Bool>("spotlightIndexingEnabled", default: true)
+
+    /// Read the text in each capture and index it, so "that error message from
+    /// last year" is findable.  Reads the final, redacted image — never the raw frame.
+    static let spotlightIndexOCRText = Key<Bool>("spotlightIndexOCRText", default: true)
+
+    // MARK: Clipboard History
+
+    /// How many clipboard entries to keep (10–200).
+    static let clipboardHistoryLimit = Key<Int>("clipboardHistoryLimit", default: 30)
+
+    /// Keep watching the clipboard while Reticle runs.
+    static let clipboardHistoryEnabled = Key<Bool>("clipboardHistoryEnabled", default: true)
+
+    // MARK: Drop Zone
+
+    /// Show the floating drop target that uploads anything dropped on it.
+    static let dropZoneVisible = Key<Bool>("dropZoneVisible", default: false)
 
     // MARK: Watermark
 
@@ -142,12 +192,15 @@ public extension Defaults.Keys {
     static let sftpHost           = Key<String>("sftpHost",           default: "")
     static let sftpPort           = Key<Int>("sftpPort",               default: 22)
     static let sftpUsername       = Key<String>("sftpUsername",        default: "")
-    static let sftpPassword       = Key<String>("sftpPassword",        default: "")
+    // The password lives in the keychain — see Secrets / SecretKey.sftpPassword.
     static let sftpPrivateKeyPath = Key<String>("sftpPrivateKeyPath",  default: "")
     /// Remote directory to upload into, e.g. "/var/www/screenshots/".
     static let sftpRemotePath     = Key<String>("sftpRemotePath",      default: "/")
     /// Base URL to prepend to the filename for the public link, e.g. "https://cdn.example.com/screenshots/".
     static let sftpPublicURL      = Key<String>("sftpPublicURL",       default: "")
+    /// Optional SHA256 fingerprint of the server's host key ("SHA256:…" as printed by
+    /// `ssh-keygen -lf`). Empty = verify against ~/.ssh/known_hosts.
+    static let sftpHostKeySHA256  = Key<String>("sftpHostKeySHA256",   default: "")
 
     // MARK: Output Format
 
@@ -221,10 +274,31 @@ public enum AutoCaptureMode: String, CaseIterable, Codable, Sendable, Defaults.S
 
     public var title: String {
         switch self {
-        case .activeScreen: return "Active Screen"
+        case .activeScreen: return "Screen Under Pointer"
         case .fullScreen:   return "Full Screen (All Displays)"
         case .lastRegion:   return "Last Region"
         }
+    }
+}
+
+// MARK: - Stored Custom Uploader
+
+/// A named custom upload destination.
+///
+/// The `.sxcu` text is kept verbatim rather than exploded into fields, so an
+/// imported ShareX config round-trips exactly and a future parser improvement
+/// applies to configs that are already imported.
+public struct StoredCustomUploader: Identifiable, Codable, Sendable, Defaults.Serializable {
+    public let id: UUID
+    public var name: String
+    /// Raw ShareX custom-uploader JSON. Empty once the JSON has been moved to
+    /// the keychain (it holds API keys); read it with `Secrets.uploaderJSON(for:)`.
+    public var json: String
+
+    public init(id: UUID = UUID(), name: String, json: String) {
+        self.id = id
+        self.name = name
+        self.json = json
     }
 }
 

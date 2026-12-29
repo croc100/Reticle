@@ -11,23 +11,43 @@ final class ScreenRecorderController: ObservableObject {
 
     // MARK: - Published state
 
+    /// Shared instance, so App Intents drive the same recorder as the menu bar.
+    static let shared = ScreenRecorderController()
+
     @Published var isRecording = false
+    /// Most recent finished recording, for callers that need the file.
+    @Published private(set) var lastOutputURL: URL?
     @Published var elapsedSeconds = 0
 
     // MARK: - Private
 
     private let recorder = ScreenRecorder()
+    /// True between the request and the first frame, so a second click in that
+    /// window does not start another one.
+    private var isStarting = false
     private var statusItem: NSStatusItem?
     private var observationTask: Task<Void, Never>?
 
     // MARK: - Actions
 
-    /// Called from the menu. Shows a crosshair picker, then starts recording.
+    private init() {
+        recorder.onEndedByItself = { [weak self] result in
+            guard let self else { return }
+            self.isRecording = false
+            self.removeStatusItem()
+            switch result {
+            case .success(let url):   Task { await self.handleFinished(url: url) }
+            case .failure(let error): self.showError(error)
+            }
+        }
+    }
+
+    /// Records the display the pointer is on.
     func startInteractive() {
         Task { await self.beginRecording(captureRect: nil) }
     }
 
-    /// Starts recording the given rect immediately (for workflow profiles).
+    /// Records `rect`, in AppKit screen coordinates.
     func startRegion(_ rect: CGRect) {
         Task { await self.beginRecording(captureRect: rect) }
     }
@@ -57,7 +77,10 @@ final class ScreenRecorderController: ObservableObject {
     // MARK: - Private: begin
 
     private func beginRecording(captureRect: CGRect?) async {
-        guard !isRecording else { return }
+        guard !isRecording, !isStarting else { return }
+        isStarting = true
+        defer { isStarting = false }
+        lastOutputURL = nil
 
         // Choose output directory and format from user settings
         let format = RecordingFormat(rawValue: Defaults[.recordingFormatRaw]) ?? .mp4
@@ -88,6 +111,8 @@ final class ScreenRecorderController: ObservableObject {
     // MARK: - Private: after recording
 
     private func handleFinished(url: URL) async {
+        lastOutputURL = url
+
         // Copy URL to clipboard as plain text (like ShareX's URL copy)
         if Defaults[.recordingCopyPathToClipboard] {
             NSPasteboard.general.clearContents()
@@ -173,6 +198,7 @@ final class ScreenRecorderController: ObservableObject {
 
     private func formattedTimestamp() -> String {
         let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
         df.dateFormat = "yyyy-MM-dd_HHmmss"
         return df.string(from: Date())
     }
@@ -186,6 +212,8 @@ final class ScreenRecorderController: ObservableObject {
         alert.messageText = "Recording failed"
         alert.informativeText = error.localizedDescription
         alert.alertStyle = .warning
+        // A menu bar app is not frontmost, so the alert could open unseen.
+        NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }
 }

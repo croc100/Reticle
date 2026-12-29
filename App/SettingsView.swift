@@ -2,7 +2,9 @@ import SwiftUI
 import Defaults
 import HotKey
 import ServiceManagement
+import UniformTypeIdentifiers
 import ReticleCore
+import ReticlePipeline
 import ReticleVision
 import ReticleUploaders
 
@@ -15,10 +17,12 @@ struct SettingsView: View {
                 .tabItem { Label("General",   systemImage: "gearshape") }
             HotkeysTab()
                 .tabItem { Label("Hotkeys",   systemImage: "keyboard") }
+            RegionCaptureTab()
+                .tabItem { Label("Region Capture", systemImage: "viewfinder") }
             OutputTab()
                 .tabItem { Label("Output",    systemImage: "square.and.arrow.down") }
             PipelineTab()
-                .tabItem { Label("Pipeline",  systemImage: "arrow.trianglehead.2.clockwise") }
+                .tabItem { Label("Pipeline",  systemImage: "arrow.triangle.2.circlepath") }
             RegionsTab()
                 .tabItem { Label("Regions",   systemImage: "rectangle.dashed") }
             StaticMaskTab()
@@ -26,13 +30,17 @@ struct SettingsView: View {
             WorkflowsTab()
                 .tabItem { Label("Workflows", systemImage: "flowchart") }
         }
-        .frame(width: 580, height: 440)
+        .frame(width: 660, height: 460)
     }
 }
 
 // MARK: - General Tab
 
 private struct GeneralTab: View {
+    @Default(.spotlightIndexingEnabled) var spotlightIndexingEnabled
+    @Default(.spotlightIndexOCRText)    var spotlightIndexOCRText
+    @Default(.clipboardHistoryEnabled) var clipboardHistoryEnabled
+    @Default(.clipboardHistoryLimit)   var clipboardHistoryLimit
     @Default(.captureSoundEnabled)  var soundEnabled
     @Default(.captureSoundName)     var soundName
     @Default(.captureDelay)         var captureDelay
@@ -74,6 +82,38 @@ private struct GeneralTab: View {
                 }
             }
 
+            Section("Spotlight") {
+                Toggle("Make captures searchable in Spotlight", isOn: $spotlightIndexingEnabled)
+                    .onChange(of: spotlightIndexingEnabled) { _ in
+                        CaptureHistoryManager.shared.reindexSpotlight()
+                    }
+                Toggle("Index the text inside captures", isOn: $spotlightIndexOCRText)
+                    .disabled(!spotlightIndexingEnabled)
+                Text("Text is read from the finished capture — after static masks and PII "
+                     + "redaction — so anything Reticle hides is never indexed. Turning Spotlight "
+                     + "off withdraws the captures already published.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Button("Rebuild Index") { CaptureHistoryManager.shared.reindexSpotlight() }
+                        .controlSize(.small)
+                        .disabled(!spotlightIndexingEnabled)
+                    Spacer()
+                }
+            }
+
+            Section("Clipboard History") {
+                Toggle("Watch the clipboard", isOn: $clipboardHistoryEnabled)
+                Text("Opens with ⌘⇧V. History lives in memory only — quitting Reticle clears it.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Stepper(
+                    "Keep \(clipboardHistoryLimit) items",
+                    value: $clipboardHistoryLimit, in: 10...200, step: 10)
+                    .disabled(!clipboardHistoryEnabled)
+                    .onChange(of: clipboardHistoryLimit) { _ in
+                        ClipboardHistoryManager.shared.applyLimit()
+                    }
+            }
+
             Section("Capture Delay") {
                 Stepper(value: $captureDelay, in: 0...10) {
                     if captureDelay == 0 {
@@ -109,6 +149,65 @@ private struct GeneralTab: View {
     }
 }
 
+// MARK: - Region Capture Tab
+
+/// The overlay's look and feel, named and laid out like ShareX's
+/// Task settings → Region capture, so ShareX users find the same switches.
+private struct RegionCaptureTab: View {
+    @Default(.regionDimStrength)         var dimStrength
+    @Default(.regionShowScreenCrosshair) var showScreenCrosshair
+    @Default(.regionShowMagnifier)       var showMagnifier
+    @Default(.regionSquareMagnifier)     var squareMagnifier
+    @Default(.regionMagnifierPixelCount) var magnifierPixelCount
+    @Default(.regionMagnifierPixelSize)  var magnifierPixelSize
+    @Default(.regionShowInfo)            var showInfo
+    @Default(.regionDetectWindows)       var detectWindows
+    @Default(.regionAnimatedBorder)      var animatedBorder
+
+    var body: some View {
+        Form {
+            Section("Screen") {
+                LabeledContent("Background dim") {
+                    HStack {
+                        Slider(value: $dimStrength, in: 0...0.9, step: 0.05)
+                        Text("\(Int((dimStrength * 100).rounded()))%")
+                            .monospacedDigit().frame(width: 40, alignment: .trailing)
+                    }
+                }
+                Toggle("Show screen-wide crosshair", isOn: $showScreenCrosshair)
+                Toggle("Animated selection border", isOn: $animatedBorder)
+            }
+
+            Section("Magnifier") {
+                Toggle("Show magnifier", isOn: $showMagnifier)
+                if showMagnifier {
+                    Toggle("Square magnifier", isOn: $squareMagnifier)
+                    Stepper(value: $magnifierPixelCount, in: 5...31, step: 2) {
+                        Text("Pixel count: \(magnifierPixelCount)")
+                    }
+                    Stepper(value: $magnifierPixelSize, in: 3...20) {
+                        Text("Pixel size: \(magnifierPixelSize)")
+                    }
+                }
+                Toggle("Show position, size and colour info", isOn: $showInfo)
+            }
+
+            Section("Selection") {
+                Toggle("Detect windows (click to capture the window under the cursor)", isOn: $detectWindows)
+                Text("Drag to select · Click a window to capture it · Arrow keys move the cursor by 1 px "
+                     + "(⇧ for 10) · Right-click drops the selection, or cancels · Esc cancels")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Button("Reset to ShareX defaults") { RegionCaptureOptions.resetToShareXDefaults() }
+            }
+        }
+        .formStyle(.grouped)
+        .padding()
+    }
+}
+
 // MARK: - Hotkeys Tab
 
 private struct HotkeysTab: View {
@@ -120,14 +219,20 @@ private struct HotkeysTab: View {
     @Default(.lastRegionHotkeyMods)      var lastMods
     @Default(.windowPickerHotkeyKeyCode) var winCode
     @Default(.windowPickerHotkeyMods)    var winMods
+    @Default(.activeWindowHotkeyKeyCode) var activeWinCode
+    @Default(.activeWindowHotkeyMods)    var activeWinMods
 
     var body: some View {
         Form {
             Section("Capture") {
                 HotkeyRow(label: "Capture Region",       keyCode: $regionCode, modifiers: $regionMods)
-                HotkeyRow(label: "Capture Full Screen",  keyCode: $fullCode,   modifiers: $fullMods)
+                HotkeyRow(label: "Capture Current Screen", keyCode: $fullCode, modifiers: $fullMods)
                 HotkeyRow(label: "Repeat Last Region",   keyCode: $lastCode,   modifiers: $lastMods)
+                HotkeyRow(label: "Capture Active Window", keyCode: $activeWinCode,
+                          modifiers: $activeWinMods)
                 HotkeyRow(label: "Capture Window…",      keyCode: $winCode,    modifiers: $winMods)
+                Text("Click a shortcut, then press the new keys. Delete removes it, Esc cancels.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -155,11 +260,16 @@ private struct OutputTab: View {
             }
 
             Section("File Format") {
-                Picker("Format", selection: $outputFormat) {
+                Picker("Format", selection: Binding(
+                    get: { LocalFileOutput.canEncode(outputFormat) ? outputFormat : "png" },
+                    set: { outputFormat = $0 }
+                )) {
                     Text("PNG  (lossless)").tag("png")
                     Text("JPEG (smaller)").tag("jpeg")
                     Text("TIFF (uncompressed)").tag("tiff")
-                    Text("WebP (modern)").tag("webp")
+                    if LocalFileOutput.canEncode("webp") {
+                        Text("WebP (modern)").tag("webp")
+                    }
                 }
                 .pickerStyle(.radioGroup)
                 if outputFormat == "jpeg" {
@@ -206,10 +316,13 @@ private struct PipelineTab: View {
     @Default(.s3Bucket)            var s3Bucket
     @Default(.s3Region)            var s3Region
     @Default(.s3AccessKeyID)       var s3AccessKeyID
-    @Default(.s3SecretAccessKey)   var s3SecretAccessKey
+    // Credentials are loaded from the keychain in onAppear, never from UserDefaults.
+    @State private var s3SecretAccessKey = ""
     @Default(.s3KeyPrefix)         var s3KeyPrefix
     @Default(.s3PublicURLTemplate) var s3PublicURLTemplate
     @Default(.s3PathStyle)         var s3PathStyle
+    @Default(.s3Endpoint)          var s3Endpoint
+    @Default(.s3ProviderID)        var s3ProviderID
     @Default(.customHTTPMethod)       var customHTTPMethod
     @Default(.customHTTPURL)          var customHTTPURL
     @Default(.customHTTPFileField)    var customHTTPFileField
@@ -217,7 +330,7 @@ private struct PipelineTab: View {
 
     @State private var sftpTestState: ConnectionTestState = .idle
     @State private var s3TestState:   ConnectionTestState = .idle
-    @Default(.customHTTPHeadersRaw)   var customHTTPHeadersRaw
+    @State private var customHTTPHeadersRaw = ""
     @Default(.watermarkText)          var watermarkText
     @Default(.watermarkPosition)      var watermarkPosition
     @Default(.watermarkFontSize)      var watermarkFontSize
@@ -232,18 +345,37 @@ private struct PipelineTab: View {
     @Default(.sftpHost)               var sftpHost
     @Default(.sftpPort)               var sftpPort
     @Default(.sftpUsername)           var sftpUsername
-    @Default(.sftpPassword)           var sftpPassword
+    @State private var sftpPassword = ""
+    @State private var keychainError: String?
     @Default(.sftpPrivateKeyPath)     var sftpPrivateKeyPath
     @Default(.sftpRemotePath)         var sftpRemotePath
     @Default(.sftpPublicURL)          var sftpPublicURL
+    @Default(.sftpHostKeySHA256)      var sftpHostKeySHA256
     @Default(.uploadLinkFormat)       var uploadLinkFormat
 
     private let outputTasks: [AfterCaptureOption]    = [.copyToClipboard, .saveToFile,
                                                         .uploadToImgur, .uploadToS3, .uploadToSFTP,
-                                                        .uploadCustomHTTP, .openUploadedURL]
+                                                        .uploadCustomHTTP, .shortenURL, .openUploadedURL]
     private let postSaveTasks: [AfterCaptureOption]  = [.revealInFinder, .copyFilePath, .openInViewer]
     private let notifyTasks: [AfterCaptureOption]    = [.showNotification]
-    private let imageTasks: [AfterCaptureOption]     = [.ocr, .autoRedactPII, .watermark, .imageBorder, .print, .pinToScreen]
+    private let imageTasks: [AfterCaptureOption]     = [.ocr, .scanQRCode, .autoRedactPII, .watermark,
+                                                        .imageBorder, .print, .pinToScreen]
+
+    /// The chosen provider, or "other" when the stored value is from a newer
+    /// build than this one.
+    private var s3Provider: S3Provider {
+        S3Provider(rawValue: s3ProviderID) ?? .custom
+    }
+
+    /// Fills in what the service dictates and leaves the rest alone.  Region
+    /// is only overwritten when the provider actually pins it, so switching
+    /// provider does not wipe a region the user typed.
+    private func applyS3Provider(_ provider: S3Provider) {
+        s3ProviderID = provider.rawValue
+        s3PathStyle = provider.prefersPathStyle
+        if !provider.usesEndpoint { s3Endpoint = "" }
+        if !provider.defaultRegion.isEmpty { s3Region = provider.defaultRegion }
+    }
 
     var body: some View {
         Form {
@@ -325,6 +457,7 @@ private struct PipelineTab: View {
                     LabeledContent("Password") {
                         SecureField("Leave blank for key auth", text: $sftpPassword)
                             .textFieldStyle(.roundedBorder)
+                            .onChange(of: sftpPassword) { saveSecret($0, for: .sftpPassword) }
                     }
                     LabeledContent("Private key") {
                         HStack {
@@ -351,13 +484,18 @@ private struct PipelineTab: View {
                         TextField("https://cdn.example.com/screenshots/  (for the clipboard link)", text: $sftpPublicURL)
                             .textFieldStyle(.roundedBorder)
                     }
+                    LabeledContent("Host key") {
+                        TextField("SHA256:…  (optional — empty uses ~/.ssh/known_hosts)", text: $sftpHostKeySHA256)
+                            .textFieldStyle(.roundedBorder)
+                            .fontDesign(.monospaced)
+                    }
                     HStack {
                         Button("Test Connection") {
                             sftpTestState = .testing
                             let cfg = SFTPUploader.Config(
                                 host: sftpHost, port: sftpPort, username: sftpUsername,
                                 password: sftpPassword, privateKeyPath: sftpPrivateKeyPath,
-                                remotePath: sftpRemotePath)
+                                remotePath: sftpRemotePath, hostKeySHA256: sftpHostKeySHA256)
                             Task {
                                 do {
                                     try await SFTPUploader(config: cfg).testConnection()
@@ -370,13 +508,36 @@ private struct PipelineTab: View {
                         .disabled(sftpHost.isEmpty || sftpUsername.isEmpty || sftpTestState == .testing)
                         ConnectionTestBadge(state: sftpTestState)
                     }
-                    Text("Uploads via curl (requires the server's host key to be in ~/.ssh/known_hosts). Password or private key must be set.")
+                    Text("Reticle checks the server's host key before sending anything. Either connect once with "
+                         + "ssh in Terminal so the server is in ~/.ssh/known_hosts, or paste the server's SHA256 "
+                         + "host key fingerprint above. With a private key, the password is used as its passphrase; "
+                         + "with neither, ssh-agent and your default keys are tried. The password is stored in your login keychain.")
                         .font(.caption).foregroundStyle(.secondary)
+                    if let keychainError {
+                        Text(keychainError).font(.caption).foregroundStyle(.red)
+                    }
                 } header: { Text("SFTP Settings") }
             }
 
             if options.contains(.uploadToS3) {
                 Section {
+                    Picker("Service", selection: Binding(
+                        get: { s3Provider },
+                        set: { applyS3Provider($0) }
+                    )) {
+                        ForEach(S3Provider.allCases, id: \.self) { provider in
+                            Text(provider.displayName).tag(provider)
+                        }
+                    }
+                    if s3Provider.usesEndpoint {
+                        LabeledContent("Endpoint") {
+                            TextField(s3Provider.endpointPlaceholder, text: $s3Endpoint)
+                                .textFieldStyle(.roundedBorder)
+                                .fontDesign(.monospaced)
+                        }
+                    }
+                    Text(s3Provider.note)
+                        .font(.caption).foregroundStyle(.secondary)
                     LabeledContent("Bucket") {
                         TextField("my-screenshots", text: $s3Bucket)
                             .textFieldStyle(.roundedBorder)
@@ -393,6 +554,7 @@ private struct PipelineTab: View {
                     LabeledContent("Secret Access Key") {
                         SecureField("••••••••", text: $s3SecretAccessKey)
                             .textFieldStyle(.roundedBorder)
+                            .onChange(of: s3SecretAccessKey) { saveSecret($0, for: .s3SecretAccessKey) }
                     }
                     LabeledContent("Key Prefix") {
                         TextField("screenshots/  (optional)", text: $s3KeyPrefix)
@@ -409,6 +571,7 @@ private struct PipelineTab: View {
                             let cfg = S3Uploader.Config(
                                 bucket: s3Bucket, region: s3Region,
                                 accessKeyID: s3AccessKeyID, secretAccessKey: s3SecretAccessKey,
+                                endpoint: s3Endpoint,
                                 keyPrefix: s3KeyPrefix, publicURLTemplate: s3PublicURLTemplate,
                                 pathStyle: s3PathStyle)
                             Task {
@@ -423,9 +586,16 @@ private struct PipelineTab: View {
                         .disabled(s3Bucket.isEmpty || s3AccessKeyID.isEmpty || s3TestState == .testing)
                         ConnectionTestBadge(state: s3TestState)
                     }
-                    Text("Needs s3:PutObject permission. Leave Public URL blank to use the default S3 HTTPS URL.")
+                    Text("Needs s3:PutObject permission. Leave Public URL blank to use the service's own HTTPS URL. The secret key is stored in your login keychain.")
                         .font(.caption).foregroundStyle(.secondary)
-                } header: { Text("Amazon S3 Settings") }
+                    if let keychainError {
+                        Text(keychainError).font(.caption).foregroundStyle(.red)
+                    }
+                } header: { Text("S3 Settings") }
+            }
+
+            if options.contains(.uploadCustomHTTP) {
+                CustomUploaderSection()
             }
 
             if options.contains(.uploadCustomHTTP) {
@@ -456,10 +626,18 @@ private struct PipelineTab: View {
                             .font(.system(.caption, design: .monospaced))
                             .frame(minHeight: 60, maxHeight: 100)
                             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(nsColor: .separatorColor)))
+                            .onChange(of: customHTTPHeadersRaw) { saveSecret($0, for: .customHTTPHeaders) }
+                        Text("Stored in your login keychain, since headers usually carry API keys.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     Text("Leave File field empty to send a raw PNG body instead of multipart form-data.")
                         .font(.caption).foregroundStyle(.secondary)
                 } header: { Text("Custom HTTP Upload") }
+                .disabled(!Defaults[.activeCustomUploaderID].isEmpty)
+            }
+
+            if options.contains(.shortenURL) {
+                URLShortenerSection()
             }
 
             if options.contains(.ocr) {
@@ -603,6 +781,20 @@ private struct PipelineTab: View {
         }
         .formStyle(.grouped)
         .padding()
+        .onAppear {
+            s3SecretAccessKey = Secrets.get(.s3SecretAccessKey)
+            sftpPassword = Secrets.get(.sftpPassword)
+            customHTTPHeadersRaw = Secrets.get(.customHTTPHeaders)
+        }
+    }
+
+    private func saveSecret(_ value: String, for key: SecretKey) {
+        do {
+            try Secrets.set(value, for: key)
+            keychainError = nil
+        } catch {
+            keychainError = error.localizedDescription
+        }
     }
 }
 
@@ -750,7 +942,8 @@ private struct HotkeyRow: View {
     @State private var isRecording = false
 
     private var displayString: String {
-        guard keyCode > 0, let key = Key(carbonKeyCode: keyCode) else { return "–" }
+        guard HotkeyRules.isAssigned(keyCode: keyCode, modifiers: modifiers),
+              let key = Key(carbonKeyCode: keyCode) else { return "–" }
         return CarbonModifiers.symbol(modifiers) + key.displayName.uppercased()
     }
 
@@ -811,7 +1004,13 @@ private struct HotkeyRecorderView: NSViewRepresentable {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, self.isRecording else { return event }
                 let carbon = CarbonModifiers.fromNSFlags(event.modifierFlags)
-                self.coordinator?.didRecord(keyCode: UInt32(event.keyCode), modifiers: carbon)
+                let code = UInt32(event.keyCode)
+                switch HotkeyRules.interpret(keyCode: code, modifiers: carbon) {
+                case .assign: self.coordinator?.didRecord(keyCode: code, modifiers: carbon)
+                case .clear:  self.coordinator?.didRecord(keyCode: 0, modifiers: 0)
+                case .cancel: break
+                case .reject: NSSound.beep(); return nil
+                }
                 self.stopMonitor()
                 return nil
             }
@@ -1175,10 +1374,31 @@ private struct WorkflowRow: View {
 
     @State private var isRecording = false
 
-    private var idx: Int? { profiles.firstIndex(where: { $0.id == profile.id }) }
+    /// The stored profile, or nil once it has been deleted.
+    private var current: StoredWorkflowProfile? { profiles.first { $0.id == profile.id } }
+
+    /// Looked up by id on every access.  Bindings that captured an index crashed
+    /// when a row above, or this one, was deleted while a field was being edited.
+    private func field<Value>(_ path: WritableKeyPath<StoredWorkflowProfile, Value>) -> Binding<Value> {
+        Binding(
+            get: { (current ?? profile)[keyPath: path] },
+            set: { value in
+                guard let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+                profiles[index][keyPath: path] = value
+            })
+    }
+
+    private func toggle(_ destination: String) {
+        guard let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+        if profiles[index].outputDestinations.contains(destination) {
+            profiles[index].outputDestinations.removeAll { $0 == destination }
+        } else {
+            profiles[index].outputDestinations.append(destination)
+        }
+    }
 
     private var hotkeyLabel: String {
-        guard profile.keyCode > 0,
+        guard HotkeyRules.isAssigned(keyCode: profile.keyCode, modifiers: profile.modifiers),
               let key = Key(carbonKeyCode: profile.keyCode) else { return "–" }
         return CarbonModifiers.symbol(profile.modifiers) + key.displayName.uppercased()
     }
@@ -1188,19 +1408,13 @@ private struct WorkflowRow: View {
 
             // ── Row 1: name  ·  enable  ·  delete ──
             HStack(spacing: 8) {
-                if let i = idx {
-                    TextField("Profile name", text: Binding(
-                        get: { profiles[i].name },
-                        set: { profiles[i].name = $0 }
-                    ))
+                if current != nil {
+                    TextField("Profile name", text: field(\.name))
                     .textFieldStyle(.roundedBorder)
                 }
                 Spacer()
-                if let i = idx {
-                    Toggle("", isOn: Binding(
-                        get: { profiles[i].enabled },
-                        set: { profiles[i].enabled = $0 }
-                    ))
+                if current != nil {
+                    Toggle("", isOn: field(\.enabled))
                     .labelsHidden()
                 }
                 Button(role: .destructive) {
@@ -1218,11 +1432,8 @@ private struct WorkflowRow: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 42, alignment: .trailing)
 
-                if let i = idx {
-                    Picker("", selection: Binding(
-                        get: { profiles[i].captureMode },
-                        set: { profiles[i].captureMode = $0 }
-                    )) {
+                if current != nil {
+                    Picker("", selection: field(\.captureMode)) {
                         Text("Region").tag("region")
                         Text("Window").tag("window")
                         Text("Full Screen").tag("fullScreen")
@@ -1234,16 +1445,10 @@ private struct WorkflowRow: View {
                 Text("Hotkey:")
                     .foregroundStyle(.secondary)
 
-                if let i = idx {
+                if current != nil {
                     HotkeyRecorderView(
-                        keyCode: Binding(
-                            get: { profiles[i].keyCode },
-                            set: { profiles[i].keyCode = $0 }
-                        ),
-                        modifiers: Binding(
-                            get: { profiles[i].modifiers },
-                            set: { profiles[i].modifiers = $0 }
-                        ),
+                        keyCode: field(\.keyCode),
+                        modifiers: field(\.modifiers),
                         isRecording: $isRecording,
                         displayString: hotkeyLabel
                     )
@@ -1254,20 +1459,16 @@ private struct WorkflowRow: View {
             }
 
             // ── Row 3: output destinations ──
-            if let i = idx {
+            if let current {
                 HStack(spacing: 10) {
                     Text("Output:")
                         .foregroundStyle(.secondary)
                         .frame(width: 42, alignment: .trailing)
 
                     ForEach(WorkflowOutputDestination.allCases, id: \.rawValue) { dest in
-                        let selected = profiles[i].outputDestinations.contains(dest.rawValue)
+                        let selected = current.outputDestinations.contains(dest.rawValue)
                         Button {
-                            if selected {
-                                profiles[i].outputDestinations.removeAll { $0 == dest.rawValue }
-                            } else {
-                                profiles[i].outputDestinations.append(dest.rawValue)
-                            }
+                            toggle(dest.rawValue)
                         } label: {
                             Label(dest.label, systemImage: dest.icon)
                                 .padding(.horizontal, 6)
@@ -1456,5 +1657,138 @@ extension Key {
         case .f10: return "F10"; case .f11: return "F11"; case .f12: return "F12"
         default: return "?"
         }
+    }
+}
+
+// MARK: - Custom Uploader Section
+
+/// ShareX `.sxcu` destinations: import, pick the active one, remove.
+private struct CustomUploaderSection: View {
+    @Default(.customUploaders)          var uploaders
+    @Default(.activeCustomUploaderID)   var activeID
+    @State private var importError: String?
+
+    var body: some View {
+        Section {
+            if uploaders.isEmpty {
+                Text("No custom destinations imported yet.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Picker("Destination", selection: $activeID) {
+                    Text("Manual settings below").tag("")
+                    ForEach(uploaders) { uploader in
+                        Text(uploader.name).tag(uploader.id.uuidString)
+                    }
+                }
+                ForEach(uploaders) { uploader in
+                    HStack {
+                        Image(systemName: uploader.id.uuidString == activeID
+                              ? "largecircle.fill.circle" : "circle")
+                            .foregroundStyle(uploader.id.uuidString == activeID
+                                             ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        Text(uploader.name)
+                        Spacer()
+                        Button("Remove", role: .destructive) { remove(uploader.id) }
+                            .controlSize(.small)
+                    }
+                }
+            }
+
+            HStack {
+                Button("Import .sxcu…") { importConfig() }
+                Button("Import from Clipboard") { importFromClipboard() }
+                    .disabled(NSPasteboard.general.string(forType: .string)?.isEmpty ?? true)
+                Spacer()
+            }
+
+            if let importError {
+                Text(importError)
+                    .font(.caption).foregroundStyle(.red)
+            }
+
+            Text("ShareX custom uploader files work unchanged — the URL, thumbnail and deletion "
+                 + "templates ({json:…}, {header:…}, {response}) are all supported.")
+                .font(.caption).foregroundStyle(.secondary)
+        } header: { Text("Custom Destinations (.sxcu)") }
+    }
+
+    // MARK: Actions
+
+    private func importConfig() {
+        let panel = NSOpenPanel()
+        panel.title = "Import ShareX Custom Uploader"
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [UTType(filenameExtension: "sxcu"), .json, .plainText].compactMap { $0 }
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+                importError = "Could not read \(url.lastPathComponent)."
+                continue
+            }
+            store(json: text, fallbackName: url.deletingPathExtension().lastPathComponent)
+        }
+    }
+
+    private func importFromClipboard() {
+        guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        store(json: text, fallbackName: "Clipboard")
+    }
+
+    /// Parses before storing, so a bad file is rejected at import time rather
+    /// than on the next capture.
+    private func store(json: String, fallbackName: String) {
+        do {
+            let config = try ShareXUploaderConfig.parse(json: json)
+            let name = config.name.isEmpty ? fallbackName : config.name
+            // The JSON carries the destination's API keys, so it goes to the keychain.
+            let stored = try Secrets.storeUploader(name: name, json: json)
+            let replaced = uploaders.filter { $0.name == name }
+            replaced.forEach { Secrets.removeUploader(id: $0.id) }
+            var updated = uploaders.filter { $0.name != name }
+            updated.append(stored)
+            uploaders = updated
+            activeID = stored.id.uuidString
+            importError = nil
+        } catch {
+            importError = error.localizedDescription
+        }
+    }
+
+    private func remove(_ id: UUID) {
+        uploaders.removeAll { $0.id == id }
+        Secrets.removeUploader(id: id)
+        if activeID == id.uuidString { activeID = "" }
+    }
+}
+
+// MARK: - URL Shortener Section
+
+private struct URLShortenerSection: View {
+    @Default(.urlShortenerService)             var service
+    @Default(.customShortenerURLTemplate)      var template
+    @Default(.customShortenerResponseTemplate) var responseTemplate
+
+    var body: some View {
+        Section {
+            Picker("Service", selection: $service) {
+                ForEach(ShortenerService.allCases, id: \.rawValue) { candidate in
+                    Text(candidate.title).tag(candidate.rawValue)
+                }
+            }
+            if service == ShortenerService.custom.rawValue {
+                LabeledContent("Request URL") {
+                    TextField("https://short.example/api?url={url}", text: $template)
+                        .textFieldStyle(.roundedBorder)
+                }
+                LabeledContent("Response") {
+                    TextField("{json:shorturl}  (empty = whole response)", text: $responseTemplate)
+                        .textFieldStyle(.roundedBorder)
+                }
+            }
+            Text("The shortened link is what lands on the clipboard. If the shortener fails, "
+                 + "the original link is kept.")
+                .font(.caption).foregroundStyle(.secondary)
+        } header: { Text("URL Shortener") }
     }
 }

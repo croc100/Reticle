@@ -20,10 +20,16 @@ public actor Capturer {
 
     // MARK: - Public API
 
+    /// Captures according to `mode`, resolving the display or window by ID first.
+    ///
+    /// Resolution goes through `DisplayProvider`, which queries
+    /// `SCShareableContent` — the most expensive call in the capture path.  A
+    /// caller that already holds an `SCDisplay` should use ``capture(display:)``.
+    ///
+    /// Permission is not probed separately here: resolution already fails with
+    /// ``CaptureError/permissionDenied`` when access has not been granted, so a
+    /// prior `SCShareableContent.current` call only paid for the same answer twice.
     public func capture(mode: CaptureMode) async throws -> Screenshot {
-        guard await PermissionChecker.hasPermission() else {
-            throw CaptureError.permissionDenied
-        }
         switch mode {
         case .region(let rect):
             return try await captureRegion(rect)
@@ -51,12 +57,10 @@ public actor Capturer {
 
     private func captureWindow(windowID: CGWindowID) async throws -> Screenshot {
         let window = try await provider.window(withID: windowID)
-        let scale = CGFloat(window.owningApplication.map { _ in CGMainDisplayID() }
-            .flatMap { id in
-                NSScreen.screens.first {
-                    ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == id
-                }
-            }?.backingScaleFactor ?? 2.0)
+        let frame = window.appKitFrame
+        // Use the scale of the display the window is (mostly) on, so a window on a
+        // 1x external monitor is not captured at 2x and vice versa.
+        let scale = ScreenGeometry.screen(containing: frame)?.backingScaleFactor ?? 2.0
 
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let config = baseConfig()
@@ -64,16 +68,68 @@ public actor Capturer {
         config.height = Int(window.frame.height * scale)
 
         let image = try await singleFrameCapture(filter: filter, config: config)
-        return Screenshot(image: image, sourceRect: window.frame, scaleFactor: scale)
+        return Screenshot(image: image, sourceRect: frame, scaleFactor: scale)
     }
 
     // MARK: - Full screen
 
     private func captureFullScreen(displayID: CGDirectDisplayID) async throws -> Screenshot {
         let display = try await provider.display(withID: displayID)
+        return try await capture(display: display)
+    }
+
+    /// Captures a display the caller has already resolved.
+    ///
+    /// The overlay and window-picker flows list every display up front, so they
+    /// come through here: re-resolving each one by ID would repeat the
+    /// `SCShareableContent` query once per display for content already in hand.
+    public func capture(display: SCDisplay) async throws -> Screenshot {
         let scale = display.backingScaleFactor
         let image = try await streamCapture(display: display)
-        return Screenshot(image: image, sourceRect: display.frame, scaleFactor: scale)
+        return Screenshot(image: image, sourceRect: display.appKitFrame, scaleFactor: scale)
+    }
+
+    /// Captures one frozen frame per display, with the streams running concurrently.
+    ///
+    /// Stream setup is what a capture actually spends its time on:
+    /// `startCapture()` negotiates with the window server, and the first
+    /// complete frame only follows once that is done.  Taken one display at a
+    /// time, a three-monitor overlay paid that cost three times over before
+    /// anything appeared on screen — and the overlay cannot be shown until the
+    /// last display's background is in hand, so the whole wait is visible as
+    /// lag between the hotkey and the dimmed screen.
+    ///
+    /// The actor is reentrant, so the per-display calls release it at each
+    /// suspension point and their setups overlap; the wait becomes roughly that
+    /// of the slowest single display instead of the sum of all of them.  Peak
+    /// memory is unchanged, because the caller holds every frame at once anyway.
+    ///
+    /// Results come back in the order of `displays`, not the order they finished.
+    public func capture(displays: [SCDisplay]) async throws -> [Screenshot] {
+        // One display is the common case and a task group would only add
+        // scheduling to it.
+        guard displays.count > 1 else {
+            guard let display = displays.first else { return [] }
+            let shot = try await capture(display: display)
+            return [shot]
+        }
+
+        let boxed = UncheckedBox(value: displays)
+        var collected = [Screenshot?](repeating: nil, count: displays.count)
+
+        try await withThrowingTaskGroup(of: (Int, Screenshot).self) { group in
+            for index in displays.indices {
+                group.addTask { [self] in
+                    let shot = try await capture(display: boxed.value[index])
+                    return (index, shot)
+                }
+            }
+            for try await (index, shot) in group {
+                collected[index] = shot
+            }
+        }
+
+        return collected.compactMap { $0 }
     }
 
     // MARK: - SCStream helpers
@@ -85,8 +141,11 @@ public actor Capturer {
             exceptingWindows: []
         )
         let config = baseConfig()
-        config.width = display.width
-        config.height = display.height
+        // SCDisplay.width/height are in points. Asking SCK for that many pixels gives a
+        // half-resolution image on Retina displays, so request the backing pixel size.
+        let scale = display.backingScaleFactor
+        config.width = Int((CGFloat(display.width) * scale).rounded())
+        config.height = Int((CGFloat(display.height) * scale).rounded())
         return try await singleFrameCapture(filter: filter, config: config)
     }
 
@@ -130,7 +189,7 @@ public actor Capturer {
     /// Crops a full-display CGImage to the requested screen rect.
     ///
     /// Coordinate spaces:
-    /// - `rect` and `display.frame` use AppKit screen coords: origin bottom-left, points.
+    /// - `rect` and `display.appKitFrame` use AppKit screen coords: origin bottom-left, points.
     /// - `CGImage` origin is top-left, pixels.
     private func crop(
         image: CGImage,
@@ -138,24 +197,44 @@ public actor Capturer {
         display: SCDisplay,
         scale: CGFloat
     ) throws -> CGImage {
+        // `display.frame` is Quartz space; `rect` is AppKit space. Use the AppKit frame
+        // so the subtraction below is between rects in the same space.
+        let displayFrame = display.appKitFrame
+
         // Translate rect into display-local coordinates (still bottom-left origin).
-        let localX = rect.minX - display.frame.minX
-        let localY = rect.minY - display.frame.minY
+        let localX = rect.minX - displayFrame.minX
+        let localY = rect.minY - displayFrame.minY
 
         // Flip Y to match CGImage's top-left origin.
-        let flippedY = display.frame.height - localY - rect.height
+        let flippedY = displayFrame.height - localY - rect.height
 
+        // Map points → pixels with the image's real ratio rather than the nominal
+        // backing scale, so "More Space"-style scaled modes still crop exactly.
+        let sx = displayFrame.width > 0 ? CGFloat(image.width) / displayFrame.width : scale
+        let sy = displayFrame.height > 0 ? CGFloat(image.height) / displayFrame.height : scale
         let pixelRect = CGRect(
-            x: localX * scale,
-            y: flippedY * scale,
-            width: rect.width * scale,
-            height: rect.height * scale
-        )
+            x: localX * sx,
+            y: flippedY * sy,
+            width: rect.width * sx,
+            height: rect.height * sy
+        ).integral
         guard let cropped = image.cropping(to: pixelRect) else {
             throw CaptureError.invalidFrame
         }
         return cropped
     }
+}
+
+// MARK: - Sendable bridging
+
+/// Carries a non-`Sendable` ScreenCaptureKit value into a child task.
+///
+/// `SCDisplay` is a read-only description of a connected display — an ID, a
+/// frame and a pixel size — and ScreenCaptureKit hands out the same instances
+/// to every caller.  Nothing here mutates one; each child task only reads it to
+/// build its own `SCContentFilter`.
+private struct UncheckedBox<Value>: @unchecked Sendable {
+    let value: Value
 }
 
 // MARK: - Timeout helper

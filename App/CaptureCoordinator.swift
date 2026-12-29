@@ -4,17 +4,23 @@ import Defaults
 import ReticleCapture
 import ReticleCore
 import ReticleEffects
+import ReticleNaming
 import ReticleOverlay
 import ReticlePipeline
 import ReticleUploaders
 import ReticleVision
 import Foundation
+import ScreenCaptureKit
 
 /// Top-level coordinator — owns the full ShareX-style capture flow.
 @MainActor
 final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Dependencies
+
+    /// Shared instance — the SwiftUI scene and the App Intents both drive this
+    /// one coordinator, so an intent reuses the overlay the app already owns.
+    static let shared = CaptureCoordinator()
 
     private let capturer  = Capturer()
     private let provider  = DisplayProvider()
@@ -33,39 +39,150 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Public actions
 
-    func captureWithOverlay()                   { Task { await runOverlayCapture()           } }
-    func captureFullScreen()                    { Task { await runFullScreen()               } }
-    func captureLastRegion()                    { Task { await runLastRegion()               } }
-    func captureWindowPicker()                  { Task { await runWindowPicker()             } }
-    func captureSavedRegion(id: UUID)           { Task { await runSavedRegion(id: id)        } }
-    func captureScroll()                        { Task { await runScrollCapture()            } }
-    func captureDisplay(displayID: CGDirectDisplayID) { Task { await runDisplayCapture(displayID: displayID) } }
-    func openForEditing()                             { Task { await runEditorMode()                        } }
-    func runWorkflow(profileID: UUID)                 { Task { await runWorkflowProfile(id: profileID)      } }
+    func captureWithOverlay()                   { exclusive { _ = await self.runOverlayCapture() } }
+    func captureCurrentScreen()                 { exclusive { await self.runCurrentScreen() } }
+    func captureAllScreens()                    { exclusive { await self.runAllScreens() } }
+    func captureLastRegion()                    { exclusive { await self.runLastRegion() } }
+    func captureWindowPicker()                  { exclusive { await self.runWindowPicker() } }
+    func captureActiveWindow()                  { exclusive { await self.runActiveWindow() } }
+    func captureSavedRegion(id: UUID)           { exclusive { await self.runSavedRegion(id: id) } }
+    func captureScroll()                        { exclusive { await self.runScrollCapture() } }
+    func captureDisplay(displayID: CGDirectDisplayID) { exclusive { await self.runDisplayCapture(displayID: displayID) } }
+    func openForEditing()                             { exclusive { await self.runEditorMode() } }
+    func runWorkflow(profileID: UUID)                 { exclusive { await self.runWorkflowProfile(id: profileID) } }
+    func scanQRCode()                                 { exclusive { await self.runQRScan() } }
+
+    /// Picks a region the way a capture does, then records it.
+    func recordRegion()                               { exclusive { await self.runRegionRecording() } }
+
+    // MARK: - One capture at a time
+
+    /// True while a capture (overlay, countdown, editor or picker) is on screen.
+    private var isCapturing = false
+
+    /// Runs one capture flow, ignoring new requests until it finishes.
+    ///
+    /// Pressing the hotkey again while the overlay is up used to stack a second set
+    /// of overlay windows and orphan the first continuation, leaving the first
+    /// overlay stuck on screen. ShareX ignores the hotkey while region capture is
+    /// open; so does this.
+    private func exclusive(_ work: @escaping @MainActor () async -> Void) {
+        guard !isCapturing else { return }
+        isCapturing = true
+        noteCapturedApp()
+        Task { @MainActor in
+            await work()
+            self.isCapturing = false
+        }
+    }
 
     // MARK: - Overlay flow
 
-    private func runOverlayCapture(profileDestinations: [String]? = nil) async {
+    @discardableResult
+    private func runOverlayCapture(
+        profileDestinations: [String]? = nil,
+        destinations: [String]? = nil,
+        awaitUpload: Bool = false
+    ) async -> CaptureOutcome? {
         do {
             await applyDelay()
 
             let (displays, scWindows) = try await provider.fetchContent()
-            guard !displays.isEmpty else { return }
+            guard !displays.isEmpty else { return nil }
 
-            var backgrounds: [(frame: CGRect, image: CGImage)] = []
-            for display in displays {
-                let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
-                backgrounds.append((frame: display.frame, image: shot.image))
-            }
+            let backgrounds = try await captureBackgrounds(for: displays)
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
-            guard case .captured(let image, let sourceRect, let scale) = result else { return }
+            guard case .captured(let image, let sourceRect, let scale) = result else { return nil }
 
             // Persist for Last Region
             Defaults[.lastCaptureRect] = StoredRect(sourceRect)
 
-            await finalize(image: image, sourceRect: sourceRect, scaleFactor: scale, profileDestinations: profileDestinations)
+            // ⌘C / ⌘S in the overlay override the destinations for this one capture.
+            let effective = destinations ?? overlay.finishIntent.forcedDestinations ?? profileDestinations
 
+            return await finalize(
+                image: image, sourceRect: sourceRect, scaleFactor: scale,
+                profileDestinations: effective, awaitUpload: awaitUpload)
+
+        } catch {
+            showError(error)
+            return nil
+        }
+    }
+
+    private func runRegionRecording() async {
+        guard !ScreenRecorderController.shared.isRecording,
+              let rect = await pickRegion()?.rect else { return }
+        ScreenRecorderController.shared.startRegion(rect)
+    }
+
+    /// Shows the region overlay purely to get an image back — no pipeline, no
+    /// saving.  Used by the QR scanner and by automations that only read.
+    private func pickRegionImage() async -> CGImage? {
+        await pickRegion()?.image
+    }
+
+    private func pickRegion() async -> (image: CGImage, rect: CGRect)? {
+        do {
+            let (displays, scWindows) = try await provider.fetchContent()
+            guard !displays.isEmpty else { return nil }
+            let backgrounds = try await captureBackgrounds(for: displays)
+            let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
+            guard case .captured(let image, let rect, _) = result else { return nil }
+            return (image, rect)
+        } catch {
+            showError(error)
+            return nil
+        }
+    }
+
+    /// Full-screen and last-region captures that report their result.
+    private func runFullScreenCapture(destinations: [String]?, awaitUpload: Bool) async -> CaptureOutcome? {
+        do {
+            await applyDelay()
+            let shot = try await capturer.capture(mode: .fullScreen(displayID: DisplayLayout.displayUnderPointer()))
+            return await finalize(
+                image: shot.image, sourceRect: shot.sourceRect, scaleFactor: shot.scaleFactor,
+                profileDestinations: destinations, awaitUpload: awaitUpload)
+        } catch {
+            showError(error)
+            return nil
+        }
+    }
+
+    private func runLastRegionCapture(destinations: [String]?, awaitUpload: Bool) async -> CaptureOutcome? {
+        guard let stored = Defaults[.lastCaptureRect] else {
+            return await runOverlayCapture(destinations: destinations, awaitUpload: awaitUpload)
+        }
+        do {
+            await applyDelay()
+            let shot = try await capturer.capture(mode: .region(stored.cgRect))
+            return await finalize(
+                image: shot.image, sourceRect: shot.sourceRect, scaleFactor: shot.scaleFactor,
+                profileDestinations: destinations, awaitUpload: awaitUpload)
+        } catch {
+            showError(error)
+            return nil
+        }
+    }
+
+    // MARK: - QR / barcode scan
+
+    /// Picks a region the way a capture does, then decodes it instead of
+    /// running the output pipeline — nothing is saved or uploaded.
+    private func runQRScan() async {
+        do {
+            let (displays, scWindows) = try await provider.fetchContent()
+            guard !displays.isEmpty else { return }
+
+            let backgrounds = try await captureBackgrounds(for: displays)
+
+            let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
+            guard case .captured(let image, _, _) = result else { return }
+
+            let codes = try await QRCodeTool.decode(image)
+            QRCodePanel.shared.show(decoded: codes)
         } catch { showError(error) }
     }
 
@@ -78,19 +195,20 @@ final class CaptureCoordinator: ObservableObject {
         switch profile.captureMode {
         case "region":     await runOverlayCapture(profileDestinations: overrideDestinations)
         case "window":     await runWindowPicker(profileDestinations: overrideDestinations)
-        case "fullScreen": await runFullScreen(profileDestinations: overrideDestinations)
+        case "fullScreen": await runCurrentScreen(profileDestinations: overrideDestinations)
         default:           await runOverlayCapture(profileDestinations: overrideDestinations)
         }
     }
 
     // MARK: - Editor mode
 
+    private var previewScale: CGFloat = 2
+
     /// Opens the editor pre-loaded with an already-captured CGImage.
     /// Used by the thumbnail "Open in Editor" context-menu item.
+    /// `previewScale` is the scale of the capture that thumbnail shows.
     private func openEditorForImage(_ image: CGImage) async {
-        // Guess scale: most captures are @2x; exact value isn't critical for editing.
-        let scale: CGFloat = 2.0
-        let editorResult = await overlay.showEditor(image: image, scaleFactor: scale)
+        let editorResult = await overlay.showEditor(image: image, scaleFactor: previewScale)
         guard case .captured(let edited, let sourceRect, let sf) = editorResult else { return }
         await finalize(image: edited, sourceRect: sourceRect, scaleFactor: sf)
     }
@@ -124,20 +242,79 @@ final class CaptureCoordinator: ObservableObject {
     // MARK: - Per-display capture
 
     private func runDisplayCapture(displayID: CGDirectDisplayID) async {
+        await runDisplay(id: displayID)
+    }
+
+    /// Captures the display the pointer is on.
+    ///
+    /// What the screenshot hotkey does.  It used to capture `CGMainDisplayID()`
+    /// regardless of where the pointer was, so on any multi-monitor setup the
+    /// hotkey photographed a screen the user was not looking at.  Timed capture
+    /// came through the same call, which is why its default mode — the one
+    /// labelled "Active Screen" — had never looked at the pointer either.
+    private func runCurrentScreen(profileDestinations: [String]? = nil) async {
+        await runDisplay(id: DisplayLayout.displayUnderPointer(),
+                         profileDestinations: profileDestinations)
+    }
+
+    /// Captures every connected display, laid out as they are arranged, into
+    /// one image.
+    ///
+    /// The canvas is the bounding box of the arrangement, so a staggered or
+    /// L-shaped layout leaves black where no display is.  That is what "all
+    /// displays" has to mean for a single rectangular image.
+    ///
+    /// Composited at the highest scale factor present: upscaling a 1x display
+    /// loses nothing that was there, while flattening everything to 1x would
+    /// throw away half the detail of a Retina one.
+    ///
+    /// Frames come from ``DisplayLayout``, which reads them from `NSScreen` and
+    /// pairs them to captures by display ID.  Deliberately not from
+    /// `SCDisplay.frame`: two comments in this project disagree about which
+    /// coordinate space that is in, and laying displays out is exactly where
+    /// getting it wrong would show.
+    ///
+    /// The displays are captured concurrently from one content query.
+    private func runAllScreens(profileDestinations: [String]? = nil) async {
         do {
             await applyDelay()
-            let shot = try await capturer.capture(mode: .fullScreen(displayID: displayID))
-            await finalize(image: shot.image, sourceRect: shot.sourceRect, scaleFactor: shot.scaleFactor)
+
+            let layout = DisplayLayout.current
+            let bounds = layout.bounds
+            let (available, _) = try await provider.fetchContent()
+            let displays = available.filter { layout.placement(of: $0.displayID) != nil }
+            guard !displays.isEmpty, !bounds.isEmpty else {
+                throw CaptureError.noMatchingContent
+            }
+
+            let shots = try await capturer.capture(displays: displays)
+            let tiles = zip(displays, shots).compactMap { display, shot in
+                layout.placement(of: display.displayID).map {
+                    DisplayCompositor.Tile(placement: $0, image: shot.image)
+                }
+            }
+            let scale = shots.map(\.scaleFactor).max() ?? 1
+
+            let image = try DisplayCompositor.composite(
+                tiles: tiles, size: bounds.size, scale: scale)
+            await finalize(image: image,
+                           sourceRect: bounds,
+                           scaleFactor: scale,
+                           profileDestinations: profileDestinations)
         } catch { showError(error) }
     }
 
-    // MARK: - Full-screen flow
-
-    private func runFullScreen(profileDestinations: [String]? = nil) async {
+    private func runDisplay(
+        id displayID: CGDirectDisplayID,
+        profileDestinations: [String]? = nil
+    ) async {
         do {
             await applyDelay()
-            let shot = try await capturer.capture(mode: .fullScreen(displayID: CGMainDisplayID()))
-            await finalize(image: shot.image, sourceRect: shot.sourceRect, scaleFactor: shot.scaleFactor, profileDestinations: profileDestinations)
+            let shot = try await capturer.capture(mode: .fullScreen(displayID: displayID))
+            await finalize(image: shot.image,
+                           sourceRect: shot.sourceRect,
+                           scaleFactor: shot.scaleFactor,
+                           profileDestinations: profileDestinations)
         } catch { showError(error) }
     }
 
@@ -156,26 +333,80 @@ final class CaptureCoordinator: ObservableObject {
         } catch { showError(error) }
     }
 
+    // MARK: - Active Window
+
+    /// Captures the window you are working in, with no picker.
+    ///
+    /// The frontmost window of the frontmost application, decided from
+    /// ownership and stacking order alone — see ``ActiveWindowChooser``, which
+    /// holds the rules and is deliberately free of coordinates.
+    ///
+    /// The delay runs first, so a delayed capture resolves the window *after*
+    /// the user has finished setting the screen up rather than before.
+    private func runActiveWindow(profileDestinations: [String]? = nil) async {
+        do {
+            await applyDelay()
+            let (_, scWindows) = try await provider.fetchContent()
+            guard let windowID = ActiveWindowLocator.choose(from: scWindows) else {
+                showError(CaptureError.noMatchingContent)
+                return
+            }
+            let shot = try await capturer.capture(mode: .window(windowID))
+            Defaults[.lastCaptureRect] = StoredRect(shot.sourceRect)
+            await finalize(image: shot.image,
+                           sourceRect: shot.sourceRect,
+                           scaleFactor: shot.scaleFactor,
+                           profileDestinations: profileDestinations)
+        } catch { showError(error) }
+    }
+
     // MARK: - Window Picker
 
-    private func runWindowPicker(profileDestinations: [String]? = nil) async {
+    @discardableResult
+    private func runWindowPicker(
+        profileDestinations: [String]? = nil,
+        destinations: [String]? = nil,
+        awaitUpload: Bool = false
+    ) async -> CaptureOutcome? {
         do {
             await applyDelay()
             let (displays, scWindows) = try await provider.fetchContent()
-            guard !displays.isEmpty else { return }
+            guard !displays.isEmpty else { return nil }
 
-            var backgrounds: [(frame: CGRect, image: CGImage)] = []
-            for display in displays {
-                let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
-                backgrounds.append((frame: display.frame, image: shot.image))
-            }
+            let backgrounds = try await captureBackgrounds(for: displays)
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows, windowPickerMode: true)
-            guard case .captured(let image, let sourceRect, let scale) = result else { return }
+            guard case .captured(let image, let sourceRect, let scale) = result else { return nil }
 
             Defaults[.lastCaptureRect] = StoredRect(sourceRect)
-            await finalize(image: image, sourceRect: sourceRect, scaleFactor: scale, profileDestinations: profileDestinations)
-        } catch { showError(error) }
+            return await finalize(
+                image: image, sourceRect: sourceRect, scaleFactor: scale,
+                profileDestinations: destinations ?? profileDestinations, awaitUpload: awaitUpload)
+        } catch {
+            showError(error)
+            return nil
+        }
+    }
+
+    // MARK: - Overlay backgrounds
+
+    /// Grabs one frozen frame per display for the overlay to draw on.
+    ///
+    /// Takes displays the caller already fetched, so the whole flow costs a
+    /// single `SCShareableContent` query.  Going through `capture(mode:)` here
+    /// instead cost two more per display — a permission probe and a second
+    /// content fetch to look up a display we were already holding.
+    ///
+    /// The displays are captured concurrently; the overlay cannot appear until
+    /// the last background is in hand, so doing them in turn put the sum of
+    /// every display's stream setup between the hotkey and anything on screen.
+    private func captureBackgrounds(
+        for displays: [SCDisplay]
+    ) async throws -> [(frame: CGRect, image: CGImage)] {
+        let shots = try await capturer.capture(displays: displays)
+        // `sourceRect` is the display frame the shot was taken from, so the
+        // pairing survives even if the list ever comes back short.
+        return shots.map { (frame: $0.sourceRect, image: $0.image) }
     }
 
     // MARK: - Scroll Capture
@@ -193,6 +424,7 @@ final class CaptureCoordinator: ObservableObject {
             alert.alertStyle = .warning
             alert.addButton(withTitle: "Open System Settings")
             alert.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
             if alert.runModal() == .alertFirstButtonReturn,
                let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
                 NSWorkspace.shared.open(url)
@@ -206,11 +438,12 @@ final class CaptureCoordinator: ObservableObject {
 
             guard let window = await WindowPickerPanel.shared.pick(from: scWindows) else { return }
 
-            let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+            let frame    = window.appKitFrame
+            let scale    = ScreenGeometry.screen(containing: frame)?.backingScaleFactor ?? 2.0
             let scroller = ScrollCapturer()
             let image    = try await scroller.capture(window: window, scrollToTop: true)
 
-            await finalize(image: image, sourceRect: window.frame, scaleFactor: scale)
+            await finalize(image: image, sourceRect: frame, scaleFactor: scale)
         } catch { showError(error) }
     }
 
@@ -225,11 +458,38 @@ final class CaptureCoordinator: ObservableObject {
         } catch { showError(error) }
     }
 
+    // MARK: - File naming
+
+    /// The app being captured, noted before the overlay brings Reticle forward.
+    private var capturedAppName = ""
+
+    private func noteCapturedApp() {
+        let app = NSWorkspace.shared.frontmostApplication
+        let isReticle = app?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+        capturedAppName = isReticle ? "" : app?.localizedName ?? ""
+    }
+
+    private func makeNameParser() -> NameParser {
+        var parser = NameParser(pattern: Defaults[.filenamePattern]) {
+            Defaults[.filenameCounter] += 1
+            return Defaults[.filenameCounter]
+        }
+        parser.processName = capturedAppName
+        return parser
+    }
+
     // MARK: - Shared finalize
 
     private let maskRenderer = MaskRenderer()
 
-    private func finalize(image: CGImage, sourceRect: CGRect, scaleFactor: CGFloat, profileDestinations: [String]? = nil) async {
+    @discardableResult
+    private func finalize(
+        image: CGImage,
+        sourceRect: CGRect,
+        scaleFactor: CGFloat,
+        profileDestinations: [String]? = nil,
+        awaitUpload: Bool = false
+    ) async -> CaptureOutcome? {
         do {
             // Compute effective option set. When a workflow profile provides explicit output
             // destinations we replace only the "where to send" options and keep all other
@@ -258,16 +518,20 @@ final class CaptureCoordinator: ObservableObject {
             } else {
                 optSet = Set(globalOptions)
             }
-            // Apply static masks before pipeline. Masks are stored in absolute screen
-            // points, while `image` starts at `sourceRect.origin` — a region or window
-            // capture, or any capture off a secondary display, is not anchored at the
-            // screen origin — so the renderer needs that origin to line the two up.
+            // Static masks run ahead of the pipeline.  A failure here is reported
+            // rather than swallowed: falling back to `image` would save and upload
+            // exactly the pixels the mask exists to cover.
             let masks = Defaults[.staticMasks].filter(\.enabled)
-            let maskedImage = masks.isEmpty ? image
-                : (try? maskRenderer.render(image: image,
-                                            masks: masks,
-                                            scaleFactor: scaleFactor,
-                                            sourceOrigin: sourceRect.origin)) ?? image
+            let maskedImage: CGImage
+            if masks.isEmpty {
+                maskedImage = image
+            } else {
+                // Masks are in absolute top-left screen points; `sourceRect` is an
+                // AppKit rect, measured from the bottom, so it is converted first.
+                maskedImage = try maskRenderer.render(
+                    image: image, masks: masks, scaleFactor: scaleFactor,
+                    sourceOrigin: ScreenGeometry.quartzRect(fromAppKit: sourceRect).origin)
+            }
 
             // Ordered options array (for tasks that iterate in order)
             let options = AfterCaptureOption.allCases.filter { optSet.contains($0) }
@@ -282,6 +546,7 @@ final class CaptureCoordinator: ObservableObject {
                 createDirectoryIfNeeded(directory)
                 outputs.append(LocalFileOutput(
                     directory: directory,
+                    nameParser: makeNameParser(),
                     format: Defaults[.outputFormat],
                     jpegQuality: Defaults[.jpegQuality]))
             }
@@ -313,159 +578,93 @@ final class CaptureCoordinator: ObservableObject {
                 afterOutput: afterOutputs
             )
 
+            // From here on the capture is whatever the pipeline produced: masked,
+            // PII-redacted, bordered and watermarked.  `image` is the raw frame and
+            // must not be read past this point — it is the unredacted original.
+            let finalImage = ctx.finalScreenshot?.image ?? maskedImage
+
             if optSet.contains(.showNotification) {
-                thumbnail.show(image: image, savedAt: ctx.outputURLs.first)
+                previewScale = scaleFactor
+                thumbnail.show(image: finalImage, savedAt: ctx.outputURLs.first)
             }
             playShutterSound()
 
             // Record to capture history
-            let thumbData = CaptureHistoryManager.makeThumbnail(from: image)
+            let thumbData = CaptureHistoryManager.makeThumbnail(from: finalImage)
             let histItem = HistoryItem(
                 filePath: ctx.outputURLs.first?.path,
                 sourceRect: sourceRect,
                 scaleFactor: Double(scaleFactor),
-                widthPx: image.width,
-                heightPx: image.height,
+                widthPx: finalImage.width,
+                heightPx: finalImage.height,
                 thumbnailData: thumbData
             )
             CaptureHistoryManager.shared.add(histItem)
 
-            // Pin to screen (needs raw image, done outside pipeline)
+            // Pin to screen (lives outside the pipeline, so it is handed the result)
             if optSet.contains(.pinToScreen) {
-                PinToScreenPanel.pin(image: image)
+                PinToScreenPanel.pin(image: finalImage, scaleFactor: scaleFactor)
             }
 
-            // Upload tasks — all share the same completion handler.
-            let openAfterUpload = optSet.contains(.openUploadedURL)
+            // Uploads — one service, one completion path, for every destination.
+            // Callers that need the link (App Intents) wait for the first one.
+            let filename = ctx.outputURLs.first?.lastPathComponent ?? "screenshot.png"
+            var uploadedURL: URL?
+            if awaitUpload {
+                if let data = ImageEncoding.pngData(from: finalImage) {
+                    let payload = UploadPayload(
+                        data: data, filename: UploadService.pngFilename(filename),
+                        contentType: "image/png")
+                    uploadedURL = await UploadService.shared.uploadAwaiting(
+                        payload, options: optSet, historyID: histItem.id)?.url
+                }
+            } else {
+                UploadService.shared.uploadImage(
+                    finalImage, filename: filename, options: optSet, historyID: histItem.id)
+            }
 
-            // Imgur upload
-            if optSet.contains(.uploadToImgur) {
-                let clientID = Defaults[.imgurClientID]
-                if clientID.isEmpty {
-                    showError(NSError(domain: "Reticle", code: 0,
-                                     userInfo: [NSLocalizedDescriptionKey: "Imgur Client ID not configured. Add it in Settings → Pipeline."]))
-                } else {
-                    Task {
-                        do {
-                            let url = try await ImgurUploader(clientID: clientID).upload(image)
-                            handleUploadedURL(url, openInBrowser: openAfterUpload)
-                        } catch { await MainActor.run { self.showError(error) } }
+            if optSet.contains(.scanQRCode) {
+                Task {
+                    do {
+                        let codes = try await QRCodeTool.decode(finalImage)
+                        QRCodePanel.shared.show(decoded: codes)
+                    } catch {
+                        await MainActor.run { self.showError(error) }
                     }
                 }
             }
 
-            if optSet.contains(.uploadToS3) {
-                let bucket = Defaults[.s3Bucket]
-                let keyID  = Defaults[.s3AccessKeyID]
-                let secret = Defaults[.s3SecretAccessKey]
-                if bucket.isEmpty || keyID.isEmpty || secret.isEmpty {
-                    showError(NSError(domain: "Reticle", code: 0,
-                                     userInfo: [NSLocalizedDescriptionKey:
-                                        "S3 not configured. Fill in bucket, access key, and secret in Settings → Pipeline."]))
-                } else {
-                    let s3Config = S3Uploader.Config(
-                        bucket: bucket,
-                        region: Defaults[.s3Region].isEmpty ? "us-east-1" : Defaults[.s3Region],
-                        accessKeyID: keyID,
-                        secretAccessKey: secret,
-                        keyPrefix: Defaults[.s3KeyPrefix],
-                        publicURLTemplate: Defaults[.s3PublicURLTemplate],
-                        pathStyle: Defaults[.s3PathStyle]
-                    )
-                    Task {
-                        do {
-                            let url = try await S3Uploader(config: s3Config).upload(image)
-                            handleUploadedURL(url, openInBrowser: openAfterUpload)
-                        } catch { await MainActor.run { self.showError(error) } }
-                    }
-                }
-            }
-
-            if optSet.contains(.uploadCustomHTTP) {
-                let endpointURL = Defaults[.customHTTPURL]
-                if endpointURL.isEmpty {
-                    showError(NSError(domain: "Reticle", code: 0,
-                                     userInfo: [NSLocalizedDescriptionKey:
-                                        "Custom HTTP URL not configured. Add it in Settings → Pipeline."]))
-                } else {
-                    let headersRaw = Defaults[.customHTTPHeadersRaw]
-                    var headers: [String: String] = [:]
-                    for line in headersRaw.components(separatedBy: "\n") {
-                        let parts = line.components(separatedBy: ":").map { $0.trimmingCharacters(in: .whitespaces) }
-                        if parts.count >= 2 { headers[parts[0]] = parts[1...].joined(separator: ":") }
-                    }
-                    let httpConfig = CustomHTTPUploader.Config(
-                        method: Defaults[.customHTTPMethod],
-                        url: endpointURL,
-                        fileFormField: Defaults[.customHTTPFileField],
-                        responseURLPath: Defaults[.customHTTPResponsePath],
-                        headers: headers
-                    )
-                    Task {
-                        do {
-                            let url = try await CustomHTTPUploader(config: httpConfig).upload(image)
-                            handleUploadedURL(url, openInBrowser: openAfterUpload)
-                        } catch { await MainActor.run { self.showError(error) } }
-                    }
-                }
-            }
-
-            if optSet.contains(.uploadToSFTP) {
-                let host = Defaults[.sftpHost]
-                if host.isEmpty {
-                    showError(NSError(domain: "Reticle", code: 0,
-                                     userInfo: [NSLocalizedDescriptionKey:
-                                        "SFTP host not configured. Add it in Settings → Pipeline."]))
-                } else {
-                    let sftpConfig = SFTPUploader.Config(
-                        host: host,
-                        port: Defaults[.sftpPort],
-                        username: Defaults[.sftpUsername],
-                        password: Defaults[.sftpPassword],
-                        privateKeyPath: Defaults[.sftpPrivateKeyPath],
-                        remotePath: Defaults[.sftpRemotePath],
-                        publicBaseURL: Defaults[.sftpPublicURL]
-                    )
-                    Task {
-                        do {
-                            let url = try await SFTPUploader(config: sftpConfig).upload(image)
-                            handleUploadedURL(url, openInBrowser: openAfterUpload)
-                        } catch { await MainActor.run { self.showError(error) } }
-                    }
-                }
-            }
-
-            if optSet.contains(.ocr) {
+            // One OCR pass serves both the result panel and the Spotlight index,
+            // so turning both on does not read the image twice.
+            let showsOCRPanel = optSet.contains(.ocr)
+            let indexesText = Defaults[.spotlightIndexingEnabled] && Defaults[.spotlightIndexOCRText]
+            if showsOCRPanel || indexesText {
+                let historyID = histItem.id
                 Task {
                     let langs = Defaults[.ocrLanguages]
                     do {
-                        let text = try await OCRProcessor(languages: langs).recognizeText(in: image)
-                        OCRResultPanel.shared.show(text: text)
+                        let text = try await OCRProcessor(languages: langs).recognizeText(in: finalImage)
+                        if showsOCRPanel { OCRResultPanel.shared.show(text: text) }
+                        if indexesText {
+                            CaptureHistoryManager.shared.attachText(id: historyID, text: text)
+                        }
                     } catch {
-                        OCRResultPanel.shared.show(text: "OCR failed: \(error.localizedDescription)")
+                        if showsOCRPanel {
+                            OCRResultPanel.shared.show(text: "OCR failed: \(error.localizedDescription)")
+                        }
                     }
                 }
             }
 
-        } catch { showError(error) }
-    }
+            return CaptureOutcome(
+                image: finalImage,
+                fileURL: ctx.outputURLs.first,
+                uploadedURL: uploadedURL)
 
-    // MARK: - Upload completion
-
-    /// Copies the formatted URL to the clipboard and optionally opens it in the default browser.
-    @MainActor
-    private func handleUploadedURL(_ url: URL, openInBrowser: Bool) {
-        let raw = url.absoluteString
-        let text: String
-        switch Defaults[.uploadLinkFormat] {
-        case "html":     text = "<img src=\"\(raw)\" alt=\"Screenshot\">"
-        case "markdown": text = "![Screenshot](\(raw))"
-        case "bbcode":   text = "[img]\(raw)[/img]"
-        default:         text = raw   // "url" = plain URL
+        } catch {
+            showError(error)
+            return nil
         }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        if openInBrowser { NSWorkspace.shared.open(url) }
     }
 
     // MARK: - Delay
@@ -485,10 +684,17 @@ final class CaptureCoordinator: ObservableObject {
     }
 
     private func showError(_ error: Error) {
+        if case CaptureError.permissionDenied = error {
+            OnboardingWindowController.shared.showPermissionStep()
+            return
+        }
         let alert = NSAlert()
         alert.messageText = "Capture failed"
         alert.informativeText = error.localizedDescription
         alert.alertStyle = .warning
+        // Menu bar apps are never frontmost on their own; without this the alert
+        // can open behind the app the user is working in.
+        NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }
 
@@ -499,5 +705,71 @@ final class CaptureCoordinator: ObservableObject {
             // Non-fatal: directory may already exist or we lack permission.
             print("[Reticle] createDirectoryIfNeeded failed for \(url.path): \(error.localizedDescription)")
         }
+    }
+}
+
+// MARK: - CaptureOutcome
+
+/// What a capture produced, for callers that need the result rather than the
+/// side effects — App Intents hand these values to the next Shortcuts step.
+struct CaptureOutcome: Sendable {
+    /// The image as the pipeline left it: masked, redacted, bordered, watermarked.
+    let image: CGImage
+    /// Where it was saved, when saving was part of the pipeline.
+    let fileURL: URL?
+    /// The link it was uploaded to, when the caller asked to upload.
+    let uploadedURL: URL?
+}
+
+// MARK: - Intent-facing capture
+
+extension CaptureCoordinator {
+
+    /// Which capture an automation asked for.
+    enum IntentCaptureArea: Sendable {
+        case region
+        case fullScreen
+        case lastRegion
+        case window
+    }
+
+    /// Runs a capture on behalf of an automation and reports what it produced.
+    ///
+    /// Destinations are forced for this one capture: the caller says whether it
+    /// wants a file and whether it wants a link, so a Shortcut gets a
+    /// predictable result no matter how the pipeline happens to be configured.
+    func capture(
+        area: IntentCaptureArea,
+        saveToFile: Bool = true,
+        upload: Bool = false
+    ) async -> CaptureOutcome? {
+        // Same rule as the hotkeys: a second overlay would orphan the first.
+        guard !isCapturing else { return nil }
+        isCapturing = true
+        defer { isCapturing = false }
+        noteCapturedApp()
+        var destinations: [String] = []
+        if saveToFile { destinations.append("localFile") }
+        if upload,
+           let option = UploadService.shared.firstReadyUploadDestination(),
+           let name = option.workflowDestinationName {
+            destinations.append(name)
+        }
+
+        switch area {
+        case .region:     return await runOverlayCapture(destinations: destinations, awaitUpload: upload)
+        case .window:     return await runWindowPicker(destinations: destinations, awaitUpload: upload)
+        case .fullScreen: return await runFullScreenCapture(destinations: destinations, awaitUpload: upload)
+        case .lastRegion: return await runLastRegionCapture(destinations: destinations, awaitUpload: upload)
+        }
+    }
+
+    /// Picks a region and decodes the codes inside it.
+    func scanCodes() async throws -> [QRCodeTool.Barcode] {
+        guard !isCapturing else { return [] }
+        isCapturing = true
+        defer { isCapturing = false }
+        guard let image = await pickRegionImage() else { return [] }
+        return try await QRCodeTool.decode(image)
     }
 }

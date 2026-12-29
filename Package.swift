@@ -134,7 +134,7 @@ let package = Package(
         // SCStream-based screen recorder → MP4 (AVAssetWriter/H.264) or GIF (ImageIO).
         .target(
             name: "ReticleRecorder",
-            dependencies: ["ReticleCore"],
+            dependencies: ["ReticleCore", "ReticleCapture"],
             path: "Sources/ReticleRecorder"
         ),
 
@@ -176,10 +176,29 @@ let package = Package(
         ),
         // SigV4 signing, object-key encoding and the dot-path response parser —
         // all pure logic, so none of this needs a bucket or a network.
+        // Tool shortcut table — hand-assigned keys, so collisions are the risk.
+        .testTarget(
+            name: "ReticleOverlayTests",
+            dependencies: ["ReticleOverlay"],
+            path: "Tests/ReticleOverlayTests"
+        ),
+        // Geometry and both encoders, fed synthetic frames — no screen needed.
+        .testTarget(
+            name: "ReticleRecorderTests",
+            dependencies: ["ReticleRecorder"],
+            path: "Tests/ReticleRecorderTests"
+        ),
         .testTarget(
             name: "ReticleUploadersTests",
             dependencies: ["ReticleUploaders"],
             path: "Tests/ReticleUploadersTests"
+        ),
+        // Covers the PII pattern set, which is pure string matching. The Vision OCR step
+        // around it needs real rendered text and is not exercised here.
+        .testTarget(
+            name: "ReticleVisionTests",
+            dependencies: ["ReticleVision", "ReticleCore"],
+            path: "Tests/ReticleVisionTests"
         ),
     ]
 )

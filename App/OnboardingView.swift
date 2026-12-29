@@ -4,10 +4,11 @@ import ReticleCapture
 
 // MARK: - Window controller
 
-/// Shows the onboarding window exactly once — on first launch after install.
-/// Controlled via a single Defaults flag so it never reappears.
+/// Shows the onboarding window until the user finishes or closes it.
+/// Granting Screen Recording needs a relaunch, so quitting halfway keeps the current
+/// step and the next launch picks up there.
 @MainActor
-final class OnboardingWindowController: NSWindowController {
+final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
 
     static let shared = OnboardingWindowController()
 
@@ -21,21 +22,47 @@ final class OnboardingWindowController: NSWindowController {
         window.title = "Welcome to Reticle"
         window.isReleasedWhenClosed = false
         window.center()
-        window.contentView = NSHostingView(rootView: OnboardingView {
-            window.close()
-        })
         super.init(window: window)
+        window.delegate = self
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Show only if this is the first launch (no screenshots directory created yet).
+    fileprivate static let completedKey = "onboardingCompleted"
+    fileprivate static let stepKey = "onboardingStep"
+
     func showIfNeeded() {
-        let key = "onboardingCompleted"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
-        UserDefaults.standard.set(true, forKey: key)
+        guard !UserDefaults.standard.bool(forKey: Self.completedKey) else { return }
+        present()
+    }
+
+    /// Shows the permission page outside first launch: at startup or after a capture
+    /// without access. A window rather than an alert, because a modal alert keeps
+    /// macOS from quitting the app for its own "Quit & Reopen".
+    func showPermissionStep() {
+        UserDefaults.standard.set(1, forKey: Self.stepKey)
+        present()
+    }
+
+    private func present() {
+        window?.contentView = NSHostingView(rootView: OnboardingView { [weak self] in
+            self?.finish()
+            self?.window?.close()
+        })
         NSApp.activate(ignoringOtherApps: true)
         showWindow(nil)
+    }
+
+    /// Only the close button gets here. `windowWillClose` also fires when the app quits,
+    /// which would end onboarding on the relaunch that the permission step asks for.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        finish()
+        return true
+    }
+
+    private func finish() {
+        UserDefaults.standard.set(true, forKey: Self.completedKey)
+        UserDefaults.standard.removeObject(forKey: Self.stepKey)
     }
 }
 
@@ -43,8 +70,8 @@ final class OnboardingWindowController: NSWindowController {
 
 private struct OnboardingView: View {
     let onDone: () -> Void
-    @State private var step = 0
-    @State private var screenRecordingGranted = false
+    @AppStorage(OnboardingWindowController.stepKey) private var step = 0
+    @State private var screenRecordingGranted = PermissionChecker.isGranted
     @State private var checkTask: Task<Void, Never>?
 
     var body: some View {
@@ -98,10 +125,11 @@ private struct OnboardingView: View {
         .background(Color(NSColor.windowBackgroundColor))
         .task {
             // Poll permission state so the button enables automatically
-            // when the user grants access in System Settings.
+            // when the user grants access in System Settings. This must not trigger
+            // the system dialog, which should follow the button on the permission page.
             checkTask = Task {
                 while !Task.isCancelled {
-                    screenRecordingGranted = await PermissionChecker.hasPermission()
+                    screenRecordingGranted = PermissionChecker.isGranted
                     if screenRecordingGranted { break }
                     try? await Task.sleep(for: .seconds(1))
                 }
@@ -174,13 +202,13 @@ private struct PermissionPage: View {
             if !granted {
                 VStack(spacing: 10) {
                     Button("Open System Settings") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-                            NSWorkspace.shared.open(url)
-                        }
+                        ScreenRecordingSettings.requestAndOpen()
                     }
                     .buttonStyle(AccentButtonStyle())
 
-                    Text("After granting access, come back here — this page updates automatically.")
+                    Button("Relaunch Reticle") { AppRelauncher.relaunch() }
+
+                    Text("Turn on Reticle in the list, then relaunch. macOS applies the change to a fresh start.")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center)
@@ -246,6 +274,8 @@ private struct FeatureRow: View {
 }
 
 private struct AccentButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.medium))
@@ -254,6 +284,7 @@ private struct AccentButtonStyle: ButtonStyle {
             .padding(.vertical, 8)
             .background(Color.accent.opacity(configuration.isPressed ? 0.8 : 1))
             .cornerRadius(8)
+            .opacity(isEnabled ? 1 : 0.4)
     }
 }
 

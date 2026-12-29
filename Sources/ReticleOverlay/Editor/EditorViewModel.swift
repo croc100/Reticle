@@ -14,22 +14,36 @@ final class EditorViewModel: ObservableObject {
     @Published var fontSize: CGFloat = 18
     @Published var annotations: [Annotation] = []
     @Published var canUndo: Bool = false
+    @Published var canRedo: Bool = false
 
     // MARK: Private
 
     private var undoStack: [[Annotation]] = []
+    private var redoStack: [[Annotation]] = []
 
     // MARK: Snapshot / Undo
 
     func pushUndo() {
         undoStack.append(annotations)
+        redoStack.removeAll()
         canUndo = true
+        canRedo = false
     }
 
     func undo() {
         guard let last = undoStack.popLast() else { return }
+        redoStack.append(annotations)
         annotations = last
         canUndo = !undoStack.isEmpty
+        canRedo = true
+    }
+
+    func redo() {
+        guard let next = redoStack.popLast() else { return }
+        undoStack.append(annotations)
+        annotations = next
+        canUndo = true
+        canRedo = !redoStack.isEmpty
     }
 
     // MARK: Add annotations

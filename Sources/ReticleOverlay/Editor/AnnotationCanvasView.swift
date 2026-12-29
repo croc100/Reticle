@@ -198,6 +198,21 @@ final class AnnotationCanvasView: NSView {
     // MARK: - Keyboard
 
     override func keyDown(with event: NSEvent) {
+        // ⌘Z / ⇧⌘Z — undo and redo
+        if event.keyCode == 6, event.modifierFlags.contains(.command), let vm = viewModel {
+            if event.modifierFlags.contains(.shift) { vm.redo() } else { vm.undo() }
+            needsDisplay = true
+            return
+        }
+        // Single-key tool switching, same keys as the capture overlay.
+        if event.modifierFlags.isDisjoint(with: [.command, .option, .control]),
+           let character = event.charactersIgnoringModifiers?.first,
+           let tool = AnnotationTool.forShortcut(character),
+           let vm = viewModel {
+            vm.activeTool = tool
+            needsDisplay = true
+            return
+        }
         // ESC: if text field is active → end text editing. Otherwise → close editor.
         if event.keyCode == 53 {
             if editingTextField != nil {

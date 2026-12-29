@@ -17,15 +17,30 @@ struct MenuBarMenuView: View {
     @Default(.regionHotkeyMods)       var regionMods
     @Default(.fullscreenHotkeyKeyCode) var fullCode
     @Default(.fullscreenHotkeyMods)   var fullMods
+    @Default(.activeWindowHotkeyKeyCode) var activeWinCode
+    @Default(.activeWindowHotkeyMods)    var activeWinMods
     @ObservedObject private var autoCapture = AutoCaptureManager.shared
+    @Default(.dropZoneVisible) var dropZoneVisible
+    @Default(.clipboardHistoryEnabled) var clipboardHistoryEnabled
+    @ObservedObject private var uploads = UploadActivityCenter.shared
+
+    /// "Uploads…" gains a live count while anything is in flight.
+    private var uploadsLabel: String {
+        let active = uploads.activeCount
+        return active > 0 ? "Uploads…  (\(active) in progress)" : "Uploads…"
+    }
 
     var body: some View {
         // MARK: Screenshot section
         Button(hotkeyLabel("Capture Region", keyCode: regionCode, mods: regionMods)) {
             coordinator.captureWithOverlay()
         }
-        Button(hotkeyLabel("Capture Full Screen", keyCode: fullCode, mods: fullMods)) {
-            coordinator.captureFullScreen()
+        Button(hotkeyLabel("Capture Current Screen", keyCode: fullCode, mods: fullMods)) {
+            coordinator.captureCurrentScreen()
+        }
+
+        if NSScreen.screens.count > 1 {
+            Button("Capture All Screens") { coordinator.captureAllScreens() }
         }
 
         // Per-monitor capture submenu (populated from connected NSScreens)
@@ -40,6 +55,9 @@ struct MenuBarMenuView: View {
             }
         }
 
+        Button(hotkeyLabel("Capture Active Window", keyCode: activeWinCode, mods: activeWinMods)) {
+            coordinator.captureActiveWindow()
+        }
         Button("Capture Window…")            { coordinator.captureWindowPicker() }
         Button("Scroll Capture…")            { coordinator.captureScroll() }
 
@@ -56,9 +74,8 @@ struct MenuBarMenuView: View {
                 recorderController.stop()
             }
         } else {
-            Button("Record Screen") {
-                recorderController.startInteractive()
-            }
+            Button("Record Region…") { coordinator.recordRegion() }
+            Button("Record Screen")  { recorderController.startInteractive() }
         }
 
         // MARK: Saved regions / workflows
@@ -86,7 +103,29 @@ struct MenuBarMenuView: View {
         Divider()
 
         Button("Open for Editing…") { coordinator.openForEditing() }
-        Button("Color Picker") { ColorPickerPanel.shared.activate() }
+        Button("Color Picker") { ColorPicker.pick() }
+
+        Menu("Upload") {
+            Button("Upload File…")         { UploadService.shared.promptForFileUpload() }
+            Button("Upload from Clipboard") { UploadService.shared.uploadClipboard() }
+            Divider()
+            Button(uploadsLabel) { UploadActivityPanel.shared.toggle() }
+            if let link = uploads.latestLink {
+                Button("Copy Last Link") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(UploadService.format(link), forType: .string)
+                }
+            }
+            Divider()
+            Button(dropZoneVisible ? "Hide Drop Zone" : "Show Drop Zone") {
+                UploadDropPanel.shared.toggle()
+            }
+        }
+
+        Menu("QR Code") {
+            Button("Generate from Clipboard…") { QRCodePanel.shared.showGenerator() }
+            Button("Scan Region…")             { coordinator.scanQRCode() }
+        }
 
         Button(autoCapture.isRunning ? "Stop Auto Capture" : "Start Auto Capture") {
             autoCapture.toggle()
@@ -95,17 +134,13 @@ struct MenuBarMenuView: View {
         Divider()
 
         Button("Capture History…") { CaptureHistoryPanel.shared.toggle() }
-        Button("Clipboard History    ⌘⇧V") { ClipboardHistoryPanel.shared.toggle() }
+        Button(clipboardHistoryEnabled ? "Clipboard History    ⌘⇧V" : "Clipboard History") { ClipboardHistoryPanel.shared.toggle() }
 
         Divider()
 
         Button("Settings…") {
-            // Activate first, then show settings — the menu needs to dismiss before
-            // the window can reliably come to front in an accessory-policy app.
-            DispatchQueue.main.async {
-                NSApp.activate(ignoringOtherApps: true)
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-            }
+            // The menu has to dismiss before a window can come to the front.
+            DispatchQueue.main.async { SettingsOpener.open() }
         }
         .keyboardShortcut(",", modifiers: .command)
 
@@ -122,13 +157,15 @@ struct MenuBarMenuView: View {
 
     /// Builds a menu label like "Capture Region      ⌘⇧2" using live Defaults values.
     private func hotkeyLabel(_ title: String, keyCode: UInt32, mods: UInt32) -> String {
-        guard keyCode > 0, let key = Key(carbonKeyCode: keyCode) else { return title }
+        guard HotkeyRules.isAssigned(keyCode: keyCode, modifiers: mods),
+              let key = Key(carbonKeyCode: keyCode) else { return title }
         let shortcut = CarbonModifiers.symbol(mods) + key.displayName.uppercased()
         return title.padding(toLength: max(title.count, 24), withPad: " ", startingAt: 0) + shortcut
     }
 
     private func workflowLabel(_ profile: StoredWorkflowProfile) -> String {
-        guard profile.keyCode > 0, let key = Key(carbonKeyCode: profile.keyCode) else {
+        guard HotkeyRules.isAssigned(keyCode: profile.keyCode, modifiers: profile.modifiers),
+              let key = Key(carbonKeyCode: profile.keyCode) else {
             return profile.name
         }
         let mods = CarbonModifiers.symbol(profile.modifiers)

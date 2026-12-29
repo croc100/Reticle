@@ -39,7 +39,16 @@ public final class ThumbnailController {
             image: image,
             size: thumbSize,
             savedURL: url,
-            onTap: { [weak self] in self?.openInPreview() },
+            onTap: { [weak self] in
+                guard let self else { return }
+                // Nothing to open in Preview when the capture was never saved.
+                if self.savedURL == nil, let edit = self.onOpenInEditor {
+                    self.dismiss(animated: true)
+                    edit(image)
+                } else {
+                    self.openInPreview()
+                }
+            },
             onOpenInEditor: { [weak self] img in
                 self?.dismiss(animated: true)
                 self?.onOpenInEditor?(img)
@@ -93,9 +102,16 @@ public final class ThumbnailController {
     }
 
     private func thumbnailSize(for image: CGImage) -> CGSize {
-        let maxW: CGFloat = 240
-        let ratio = CGFloat(image.height) / CGFloat(image.width)
-        return CGSize(width: maxW, height: maxW * ratio)
+        Self.thumbnailSize(width: image.width, height: image.height)
+    }
+
+    /// Fits the preview in a 240-point square.  Scaling by width alone made a
+    /// scroll capture's preview taller than the screen.
+    nonisolated static func thumbnailSize(width: Int, height: Int) -> CGSize {
+        let longest: CGFloat = 240, shortest: CGFloat = 48
+        let scale = longest / CGFloat(max(width, height, 1))
+        return CGSize(width: max(shortest, (CGFloat(width) * scale).rounded()),
+                      height: max(shortest, (CGFloat(height) * scale).rounded()))
     }
 
     private func makePanelPanel(frame: CGRect) -> NSPanel {
@@ -116,7 +132,7 @@ public final class ThumbnailController {
 
 // MARK: - Hosting view (AppKit wrapper for the thumbnail image)
 
-private final class ThumbnailHostingView: NSView, NSDraggingSource {
+final class ThumbnailHostingView: NSView, NSDraggingSource {
     private let image: CGImage
     private let onTap: () -> Void
     private let onOpenInEditor: (CGImage) -> Void
@@ -146,10 +162,16 @@ private final class ThumbnailHostingView: NSView, NSDraggingSource {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        // Draw image (flip for CG coordinate system)
-        ctx.translateBy(x: 0, y: bounds.height)
-        ctx.scaleBy(x: 1, y: -1)
-        ctx.draw(image, in: bounds)
+        // Not flipped: this view is y-up like the context, so the image is
+        // already the right way round.  Aspect-fit, since very long captures
+        // get a preview wider than their proportions.
+        let scale = min(bounds.width / CGFloat(image.width), bounds.height / CGFloat(image.height))
+        let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
+        ctx.setFillColor(NSColor.windowBackgroundColor.cgColor)
+        ctx.fill(bounds)
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
+                                   width: size.width, height: size.height))
     }
 
     // MARK: - Mouse
@@ -205,6 +227,9 @@ private final class ThumbnailHostingView: NSView, NSDraggingSource {
             copyPathItem.representedObject = url
         }
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Share…",
+                     action: #selector(menuShare), keyEquivalent: "")
+            .target = self
         menu.addItem(withTitle: "Copy Image",
                      action: #selector(menuCopyImage), keyEquivalent: "")
             .target = self
@@ -222,6 +247,15 @@ private final class ThumbnailHostingView: NSView, NSDraggingSource {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url.path(percentEncoded: false), forType: .string)
     }
+    /// The system share sheet — AirDrop, Messages, Mail, Notes, whatever the
+    /// user has.  Sharing the saved file keeps its name; a capture that was
+    /// never saved shares as an image.
+    @objc private func menuShare() {
+        let items: [Any] = savedURL.map { [$0] } ?? [NSImage(cgImage: image, size: .zero)]
+        let picker = NSSharingServicePicker(items: items)
+        picker.show(relativeTo: bounds, of: self, preferredEdge: .minY)
+    }
+
     @objc private func menuCopyImage() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([NSImage(cgImage: image, size: .zero)])

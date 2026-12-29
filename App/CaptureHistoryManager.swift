@@ -30,19 +30,55 @@ final class CaptureHistoryManager: ObservableObject {
 
     func add(_ item: HistoryItem) {
         items.insert(item, at: 0)
-        if items.count > maxItems { items = Array(items.prefix(maxItems)) }
+        var dropped: [UUID] = []
+        if items.count > maxItems {
+            dropped = items.dropFirst(maxItems).map(\.id)
+            items = Array(items.prefix(maxItems))
+        }
         save()
+        SpotlightIndexer.index(item)
+        SpotlightIndexer.remove(ids: dropped)
+    }
+
+    /// Stamps the link an upload returned onto an existing entry.
+    func attachUpload(id: UUID, url: URL, deletionURL: URL?, destination: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].uploadURL   = url.absoluteString
+        items[index].deletionURL = deletionURL?.absoluteString
+        items[index].destination = destination.isEmpty ? nil : destination
+        save()
+        SpotlightIndexer.index(items[index])
+    }
+
+    /// Stores text read out of the capture, for in-app and Spotlight search.
+    func attachText(id: UUID, text: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        items[index].searchText = trimmed
+        save()
+        SpotlightIndexer.index(items[index])
     }
 
     func remove(id: UUID) {
         items.removeAll { $0.id == id }
         save()
+        SpotlightIndexer.remove(ids: [id])
     }
 
     func clear() {
         items.removeAll()
         save()
+        SpotlightIndexer.removeAll()
     }
+
+    /// Republishes everything — after the Spotlight preference changes, and on
+    /// launch, so an index the system dropped comes back.
+    func reindexSpotlight() {
+        SpotlightIndexer.applyPreference(items: items)
+    }
+
+    func item(id: UUID) -> HistoryItem? { items.first { $0.id == id } }
 
     // MARK: - Persistence
 
@@ -53,17 +89,35 @@ final class CaptureHistoryManager: ObservableObject {
             items = try JSONDecoder().decode([HistoryItem].self, from: data)
         } catch {
             print("[CaptureHistory] load error: \(error)")
+            // The next capture writes this file again; keep what could not be
+            // read instead of replacing the whole history with one entry.
+            let backup = storageURL.deletingLastPathComponent()
+                .appendingPathComponent("captureHistory-unreadable-\(Int(Date().timeIntervalSince1970)).json")
+            try? FileManager.default.moveItem(at: storageURL, to: backup)
         }
     }
 
+    /// Writes happen on this queue so a capture never waits for them: with 200
+    /// entries, each inlining a JPEG thumbnail, the file runs to megabytes.
+    /// Serial, so writes land in the order they were made.
+    private let writer = DispatchQueue(label: "com.croc100.Reticle.history", qos: .utility)
+
     private func save() {
-        do {
-            let data = try JSONEncoder().encode(items)
-            try data.write(to: storageURL, options: .atomic)
-        } catch {
-            print("[CaptureHistory] save error: \(error)")
+        let snapshot = items
+        let url = storageURL
+        writer.async {
+            do {
+                let data = try JSONEncoder().encode(snapshot)
+                try data.write(to: url, options: .atomic)
+            } catch {
+                print("[CaptureHistory] save error: \(error)")
+            }
         }
     }
+
+    /// Waits for pending writes, so quitting straight after a capture — or
+    /// after clearing the history — does not lose the change.
+    func flush() { writer.sync {} }
 }
 
 // MARK: - Thumbnail helper

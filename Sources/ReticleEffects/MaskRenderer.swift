@@ -1,6 +1,7 @@
 import CoreImage
 import CoreGraphics
 import AppKit
+import Foundation
 import ReticleCore
 
 /// Composites one or more MaskRegions onto a CGImage using CoreImage filters.
@@ -33,7 +34,8 @@ public struct MaskRenderer {
     ///   - masks: Mask rules to apply. App/window rules are resolved against live window list.
     ///   - scaleFactor: Points → pixels ratio for the captured display (typically 2.0 on Retina).
     ///   - sourceOrigin: The screen point (top-left origin) that pixel (0, 0) of `image`
-    ///     corresponds to. Pass the capture's `sourceRect.origin` so masks stored in absolute
+    ///     corresponds to. Pass the origin of the capture's
+    ///     Quartz-space rect (`Screenshot.sourceRect` is AppKit) so masks stored in absolute
     ///     screen coordinates line up with a region, window, or secondary-display capture.
     ///     The `.zero` default is only correct for a full capture of a display sitting at the
     ///     screen origin.
@@ -193,4 +195,18 @@ public struct MaskRenderer {
 public enum EffectsError: Error {
     case contextCreationFailed
     case renderFailed
+}
+
+extension EffectsError: LocalizedError {
+    // A failed mask now aborts the capture rather than saving the unmasked
+    // frame, so this text is what the user actually reads in the alert.
+    public var errorDescription: String? {
+        switch self {
+        case .contextCreationFailed:
+            return "Could not allocate a bitmap to draw the masks into. "
+                 + "The screenshot may be too large for available memory."
+        case .renderFailed:
+            return "The masked image could not be rendered."
+        }
+    }
 }

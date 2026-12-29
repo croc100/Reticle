@@ -6,7 +6,11 @@ import ReticleCore
 @MainActor
 final class AutoCaptureManager: ObservableObject {
     static let shared = AutoCaptureManager()
-    private init() {}
+    private init() {
+        // Never resumes by itself after a relaunch, so the switch must not say
+        // it is running.
+        Defaults[.autoCaptureEnabled] = false
+    }
 
     @Published private(set) var isRunning = false
     var captureAction: ((AutoCaptureMode) -> Void)?
