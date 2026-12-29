@@ -94,7 +94,7 @@ public struct SimpleGETShortener: URLShortener, Sendable {
         do {
             (data, response) = try await URLSession.shared.data(from: endpoint)
         } catch {
-            throw UploadError.networkError(underlying: error)
+            throw UploadError.from(error)
         }
 
         guard let http = response as? HTTPURLResponse else {

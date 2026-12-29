@@ -117,6 +117,8 @@ On `main` since 0.5.0, not yet tagged.
 - Settings… in the menu bar did not open on macOS 14 and later.
 - Scroll capture brings the chosen window to the front first; a covered window used to scroll the one on top of it.
 - The S3 connection test no longer says "Connected" when access was denied.
+- A failed text or QR recognition no longer quits the app.
+- Cancelling an upload is no longer reported as a failed one.
 - Editing a finished capture no longer adds the border and watermark a second time, and ⌘C / ⌘S work in the editor.
 - The filename pattern in Settings was ignored, and `%counter%` was always 1.
 - Two captures in the same second no longer overwrite each other.
