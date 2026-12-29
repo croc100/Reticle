@@ -129,7 +129,7 @@ final class OverlayViewModel: ObservableObject {
         let cropRect = CGRect(x: px, y: py, width: pw, height: ph)
             .intersection(CGRect(x: 0, y: 0, width: CGFloat(baseCGImage.width), height: imageH))
         guard !cropRect.isEmpty,
-              let cropped = baseCGImage.cropping(to: cropRect) else { return nil }
+              let cropped = baseCGImage.cropping(toBottomLeft: cropRect) else { return nil }
 
         let w = cropped.width   // output dimensions match the crop exactly — zero resampling
         let h = cropped.height
@@ -181,7 +181,7 @@ final class OverlayViewModel: ObservableObject {
                     x: relPixelRect.midX + pixelOrigin.x - srcW / 2,
                     y: relPixelRect.midY + pixelOrigin.y - srcH / 2,
                     width: srcW, height: srcH)
-                if let magCropped = baseCGImage.cropping(to: absSrc) {
+                if let magCropped = baseCGImage.cropping(toBottomLeft: absSrc) {
                     ctx.saveGState()
                     ctx.addEllipse(in: relPixelRect)
                     ctx.clip()
@@ -268,7 +268,7 @@ final class OverlayViewModel: ObservableObject {
         let imgBounds = CGRect(x: 0, y: 0,
                                width: CGFloat(baseCGImage.width), height: CGFloat(baseCGImage.height))
         let expanded = absolutePixelRect.insetBy(dx: -expand, dy: -expand).intersection(imgBounds)
-        guard !expanded.isEmpty, let cropped = baseCGImage.cropping(to: expanded) else { return nil }
+        guard !expanded.isEmpty, let cropped = baseCGImage.cropping(toBottomLeft: expanded) else { return nil }
 
         let ci = CIImage(cgImage: cropped)
         guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
@@ -285,7 +285,7 @@ final class OverlayViewModel: ObservableObject {
     }
 
     private func applyPixelate(baseCGImage: CGImage, absolutePixelRect: CGRect, scale: Float) -> CGImage? {
-        guard let cropped = baseCGImage.cropping(to: absolutePixelRect) else { return nil }
+        guard let cropped = baseCGImage.cropping(toBottomLeft: absolutePixelRect) else { return nil }
         let ci = CIImage(cgImage: cropped)
         guard let filter = CIFilter(name: "CIPixellate") else { return nil }
         filter.setValue(ci, forKey: kCIInputImageKey)

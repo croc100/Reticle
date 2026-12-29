@@ -111,6 +111,7 @@ On `main` since 0.5.0, not yet tagged.
   instead of a generic "Capture failed".
 - Hotkeys can be removed (Delete) and recording one can be cancelled (Esc). Plain letters are
   refused, because a global hotkey would stop them from typing, and ⌘A-style shortcuts work.
+- Region captures, blur, pixelate, magnify and the loupe took their pixels from the vertical mirror image of the selected area.
 - The filename pattern in Settings was ignored, and `%counter%` was always 1.
 - Two captures in the same second no longer overwrite each other.
 - Closing the image editor or the scroll capture window list blocked every capture until relaunch.

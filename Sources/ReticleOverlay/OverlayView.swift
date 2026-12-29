@@ -353,7 +353,7 @@ final class OverlayView: NSView {
         let imgBounds = CGRect(x: 0, y: 0, width: CGFloat(baseCGImage.width),
                                height: CGFloat(baseCGImage.height))
         let expanded  = pr.insetBy(dx: -r, dy: -r).intersection(imgBounds)
-        guard !expanded.isEmpty, let cropped = baseCGImage.cropping(to: expanded) else { return }
+        guard !expanded.isEmpty, let cropped = baseCGImage.cropping(toBottomLeft: expanded) else { return }
 
         let ci = CIImage(cgImage: cropped)
         guard let f = CIFilter(name: "CIGaussianBlur") else { return }
@@ -386,7 +386,7 @@ final class OverlayView: NSView {
         let imgBounds = CGRect(x: 0, y: 0, width: CGFloat(baseCGImage.width),
                                height: CGFloat(baseCGImage.height))
         guard !pr.intersection(imgBounds).isEmpty,
-              let cropped = baseCGImage.cropping(to: pr.intersection(imgBounds)) else { return }
+              let cropped = baseCGImage.cropping(toBottomLeft: pr.intersection(imgBounds)) else { return }
         let ci = CIImage(cgImage: cropped)
         guard let f = CIFilter(name: "CIPixellate") else { return }
         f.setValue(ci, forKey: kCIInputImageKey)
@@ -405,7 +405,7 @@ final class OverlayView: NSView {
         let srcH = ann.rect.height / ann.scale
         let srcRect = NSRect(x: ann.rect.midX - srcW/2, y: ann.rect.midY - srcH/2, width: srcW, height: srcH)
         let pr = pixelRect(srcRect)
-        guard let cropped = baseCGImage.cropping(to: pr),
+        guard let cropped = baseCGImage.cropping(toBottomLeft: pr),
               let ctx = NSGraphicsContext.current?.cgContext else {
             ann.draw(in: bounds); return
         }
@@ -855,15 +855,12 @@ final class OverlayView: NSView {
                             width: CGFloat(pixelCount), height: CGFloat(pixelCount))
         let visibleTop = srcTop.intersection(CGRect(x: 0, y: 0, width: imgW, height: imgH))
         guard !visibleTop.isNull, !visibleTop.isEmpty else { return }
-        // Same view → crop mapping as pixelRect(_:) and the final render use.
-        let cropRect = CGRect(x: visibleTop.minX, y: imgH - visibleTop.maxY,
-                              width: visibleTop.width, height: visibleTop.height)
-        guard let cropped = baseCGImage.cropping(to: cropRect) else { return }
-        let cyCrop = imgH - 1 - cyTop
+        // `cropping(to:)` counts from the top, like this rect.
+        guard let cropped = baseCGImage.cropping(to: visibleTop) else { return }
 
         // Info HUD size (needed up front to keep loupe + HUD on screen together)
         let pixelColor: NSColor = samplePixelColor(
-            from: cropped, x: Int(cx - cropRect.minX), y: Int(cyCrop - cropRect.minY)
+            from: cropped, x: Int(cx - visibleTop.minX), y: Int(cyTop - visibleTop.minY)
         ) ?? .gray
         var rC: CGFloat = 0, gC: CGFloat = 0, bC: CGFloat = 0
         pixelColor.usingColorSpace(.sRGB)?.getRed(&rC, green: &gC, blue: &bC, alpha: nil)

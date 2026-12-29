@@ -1,5 +1,6 @@
 import AppKit
 import CoreImage
+import CoreVideo
 import XCTest
 @testable import ReticleOverlay
 
@@ -38,6 +39,38 @@ final class FinalRenderTests: XCTestCase {
     func testSameForAnImageMadeByCoreImage() throws {
         let source = CIImage(cgImage: try makeImage())
         let image = try XCTUnwrap(CIContext().createCGImage(source, from: source.extent))
+        let result = try XCTUnwrap(OverlayViewModel().renderFinalImage(
+            baseCGImage: image,
+            selectionRect: NSRect(x: 0, y: 0, width: 100, height: 20), scaleFactor: 1))
+        let pixel = try color(result, x: 50, y: 10)
+        XCTAssertGreaterThan(pixel.redComponent, pixel.greenComponent)
+    }
+
+    /// The path a real capture takes: screen pixel buffer → CIImage → CGImage.
+    /// The buffer's first row is the top of the screen.
+    func testSameForAScreenPixelBuffer() throws {
+        var created: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 100, 100, kCVPixelFormatType_32BGRA, nil, &created)
+        let buffer = try XCTUnwrap(created)
+        CVPixelBufferLockBaseAddress(buffer, [])
+        let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer))
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        for y in 0..<100 {
+            for x in 0..<100 {
+                let bgra: [UInt8] = y < 20 ? [0, 0, 255, 255] : [0, 255, 0, 255]
+                for (i, value) in bgra.enumerated() {
+                    base.storeBytes(of: value, toByteOffset: y * stride + x * 4 + i, as: UInt8.self)
+                }
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+
+        let source = CIImage(cvPixelBuffer: buffer)
+        let image = try XCTUnwrap(CIContext().createCGImage(source, from: source.extent))
+        // Saved whole, it is the right way up …
+        let whole = try color(image, x: 50, y: 10)
+        XCTAssertGreaterThan(whole.redComponent, whole.greenComponent)
+        // … and so is a selection from it.
         let result = try XCTUnwrap(OverlayViewModel().renderFinalImage(
             baseCGImage: image,
             selectionRect: NSRect(x: 0, y: 0, width: 100, height: 20), scaleFactor: 1))
