@@ -118,6 +118,9 @@ On `main` since 0.5.0, not yet tagged.
 - WebP is only offered where macOS can write it; elsewhere it produced a mislabelled PNG or an error.
 - Pinned images appear at their original size, and previews of long captures fit the screen.
 - Clicking the preview of an unsaved capture opens it in the editor instead of doing nothing.
+- The color picker uses the system eyedropper: Escape cancels it, and picking no longer clicks what is underneath.
+- A Shortcut that runs during a capture no longer leaves an overlay stuck on screen.
+- Two SFTP uploads in the same second no longer overwrite each other.
 - Captures saved as JPEG were uploaded as PNG data under a `.jpg` name.
 - Auto Capture showed as on after a relaunch without running.
 - "Open System Settings" now asks macOS for Screen Recording access first, so Reticle is in the

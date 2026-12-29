@@ -110,6 +110,7 @@ public final class OverlayWindowController {
 
         overlayViews.append(view)
         editorWindow = window
+        editorScale = scaleFactor
 
         // The close button has to end the edit.  Without this the caller waited
         // forever, and every later capture was refused as "already capturing".
@@ -125,6 +126,7 @@ public final class OverlayWindowController {
     }
 
     private var editorWindow: NSWindow?
+    private var editorScale: CGFloat?
     private var closeObserver: NSObjectProtocol?
 
     // MARK: - Present
@@ -265,6 +267,7 @@ public final class OverlayWindowController {
         windows.removeAll()
         editorWindow?.orderOut(nil)
         editorWindow = nil
+        editorScale = nil
         overlayViews.forEach { $0.stopAnimations() }
         overlayViews.removeAll()
         toolbarHostingView = nil
@@ -279,7 +282,10 @@ public final class OverlayWindowController {
 extension OverlayWindowController: OverlayViewDelegate {
     func overlayView(_ view: OverlayView, didFinish image: CGImage,
                      sourceRect: CGRect, scaleFactor: CGFloat) {
-        finish(with: .captured(image: image, sourceRect: sourceRect, scaleFactor: scaleFactor))
+        // The editor may show a large image scaled down, which says nothing about
+        // the resolution it was captured at.
+        finish(with: .captured(image: image, sourceRect: sourceRect,
+                               scaleFactor: editorScale ?? scaleFactor))
     }
 
     func overlayViewDidCancel(_ view: OverlayView) {

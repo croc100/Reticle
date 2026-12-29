@@ -102,7 +102,7 @@ struct MenuBarMenuView: View {
         Divider()
 
         Button("Open for Editing…") { coordinator.openForEditing() }
-        Button("Color Picker") { ColorPickerPanel.shared.activate() }
+        Button("Color Picker") { ColorPicker.pick() }
 
         Menu("Upload") {
             Button("Upload File…")         { UploadService.shared.promptForFileUpload() }

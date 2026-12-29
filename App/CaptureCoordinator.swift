@@ -202,12 +202,13 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Editor mode
 
+    private var previewScale: CGFloat = 2
+
     /// Opens the editor pre-loaded with an already-captured CGImage.
     /// Used by the thumbnail "Open in Editor" context-menu item.
+    /// `previewScale` is the scale of the capture that thumbnail shows.
     private func openEditorForImage(_ image: CGImage) async {
-        // Guess scale: most captures are @2x; exact value isn't critical for editing.
-        let scale: CGFloat = 2.0
-        let editorResult = await overlay.showEditor(image: image, scaleFactor: scale)
+        let editorResult = await overlay.showEditor(image: image, scaleFactor: previewScale)
         guard case .captured(let edited, let sourceRect, let sf) = editorResult else { return }
         await finalize(image: edited, sourceRect: sourceRect, scaleFactor: sf)
     }
@@ -579,6 +580,7 @@ final class CaptureCoordinator: ObservableObject {
             let finalImage = ctx.finalScreenshot?.image ?? maskedImage
 
             if optSet.contains(.showNotification) {
+                previewScale = scaleFactor
                 thumbnail.show(image: finalImage, savedAt: ctx.outputURLs.first)
             }
             playShutterSound()
@@ -737,6 +739,10 @@ extension CaptureCoordinator {
         saveToFile: Bool = true,
         upload: Bool = false
     ) async -> CaptureOutcome? {
+        // Same rule as the hotkeys: a second overlay would orphan the first.
+        guard !isCapturing else { return nil }
+        isCapturing = true
+        defer { isCapturing = false }
         noteCapturedApp()
         var destinations: [String] = []
         if saveToFile { destinations.append("localFile") }
@@ -756,6 +762,9 @@ extension CaptureCoordinator {
 
     /// Picks a region and decodes the codes inside it.
     func scanCodes() async throws -> [QRCodeTool.Barcode] {
+        guard !isCapturing else { return [] }
+        isCapturing = true
+        defer { isCapturing = false }
         guard let image = await pickRegionImage() else { return [] }
         return try await QRCodeTool.decode(image)
     }
