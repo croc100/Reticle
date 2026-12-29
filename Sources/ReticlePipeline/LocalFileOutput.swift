@@ -42,15 +42,24 @@ public struct LocalFileOutput: OutputTask {
         var parser = nameParser
         parser.imageWidth = screenshot.image.width
         parser.imageHeight = screenshot.image.height
-        let stem = Self.fileStem(from: parser.resolve(date: screenshot.capturedAt))
-        let candidate = dateFolderURL.appendingPathComponent(stem + "." + resolved.pathExtension)
+        // A slash in the pattern asks for a sub-folder.
+        var parts = parser.resolve(date: screenshot.capturedAt)
+            .split(separator: "/").map(String.init)
+        let stem = Self.fileStem(from: parts.popLast() ?? "")
+        let folder = parts.reduce(dateFolderURL) {
+            $0.appendingPathComponent(Self.fileStem(from: $1), isDirectory: true)
+        }
+        if !parts.isEmpty {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let candidate = folder.appendingPathComponent(stem + "." + resolved.pathExtension)
         let outputURL = Self.byAddingSuffixIfTaken(candidate)
 
         try write(screenshot.image, to: outputURL, type: resolved.type, scaleFactor: screenshot.scaleFactor)
         context.outputURLs.append(outputURL)
     }
 
-    /// Turns a resolved pattern into a name the file system accepts: no
+    /// Turns one part of a resolved pattern into a name the file system accepts: no
     /// separators, not hidden, not empty, not too long.
     static func fileStem(from resolved: String) -> String {
         let name = resolved as NSString
