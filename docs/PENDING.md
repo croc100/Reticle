@@ -1,7 +1,7 @@
 # Pending work
 
 Refreshed 2026-12-29, after the PR backlog landed (#28) together with the site dependency fixes
-(#29), recording (#30), hotkey fixes (#31) and a pass over real defects (#32). **When PR #1 is rebased, drop its copy of this
+(#29), recording (#30), hotkey fixes (#31) and a pass over real defects (#32, #33). **When PR #1 is rebased, drop its copy of this
 file and keep this one.**
 
 **Read this first:** CI covers `swift build`, `swift test` and SwiftLint. It cannot launch the
@@ -23,6 +23,9 @@ Homebrew.
   top of the screen. Tests showed the crop, blur, pixelate, magnify and loupe all read from the
   vertical mirror image of the selection. #32 corrects that and covers it with synthetic images,
   but 0.5.0 shipped the old code, so compare the two builds on a real screen.
+- [ ] **Settings… in the menu bar opens**, on macOS 13 and on 14 or later, and comes to the front.
+- [ ] **Rotated blackout.** Rotate one over text, save, and compare the file with the screen.
+- [ ] **Undo** after moving, resizing and rotating an annotation.
 - [ ] **Region capture on two displays.** Backgrounds are now captured concurrently.
 - [ ] **Overlay dimming.** Selection and hovered window stay undimmed; blur and pixelate
   annotations still render and follow a drag.
@@ -91,6 +94,8 @@ is unfinished.
   do it deliberately.
 - **`ReticleOverlay` is lightly tested** (shortcuts, previews, the final crop) and is the largest
   module.
+- `EditorWindowController`, `EditorViewModel` and `AnnotationCanvasView` are not used by the app;
+  the overlay replaced them.
 - `Sources/ReticleOverlay/OverlayView.swift` and `Editor/Annotation.swift` are excluded from
   SwiftLint.
 - The site overrides css-select, css-what and domutils because svgo pins vulnerable versions.
