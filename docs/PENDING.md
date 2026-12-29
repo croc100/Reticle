@@ -1,7 +1,7 @@
 # Pending work
 
 Refreshed 2026-12-29, after the PR backlog landed (#28) together with the site dependency fixes
-(#29), recording (#30) and hotkey fixes (#31). **When PR #1 is rebased, drop its copy of this
+(#29), recording (#30), hotkey fixes (#31) and a pass over real defects (#32). **When PR #1 is rebased, drop its copy of this
 file and keep this one.**
 
 **Read this first:** CI covers `swift build`, `swift test` and SwiftLint. It cannot launch the
@@ -19,6 +19,10 @@ Homebrew.
 
 ### Landed on `main`, not yet seen running
 
+- [ ] **Region capture returns what was selected — check this first.** Select something near the
+  top of the screen. Tests showed the crop, blur, pixelate, magnify and loupe all read from the
+  vertical mirror image of the selection. #32 corrects that and covers it with synthetic images,
+  but 0.5.0 shipped the old code, so compare the two builds on a real screen.
 - [ ] **Region capture on two displays.** Backgrounds are now captured concurrently.
 - [ ] **Overlay dimming.** Selection and hovered window stay undimmed; blur and pixelate
   annotations still render and follow a drag.
@@ -31,13 +35,20 @@ Homebrew.
 - [ ] **Recording.** Record twice in a row; record a region on a Retina and on a second display;
   let a GIF run past 30 s; record a screen where nothing moves and check the length.
 - [ ] **Hotkeys.** Record, clear with Delete, cancel with Esc, assign ⌘⌥A.
+- [ ] **Editor.** Open an image larger than the screen, blur part of it, finish: the blur must be
+  where it was drawn. Close the window with the red button, then capture again.
+- [ ] **Filename pattern** from Settings is used, with a counter that goes up.
+- [ ] **Color picker.** Escape cancels; picking does not click what is underneath.
+- [ ] **PII redaction on real text.** An email address and a phone number are covered; lines with
+  only a year, a port or a version are left alone.
+- [ ] **Preview and pin.** The preview is the right way up; a pin is the size it had on screen.
 - [ ] **S3-compatible upload** to one non-Amazon service.
 - [ ] **History survives** quitting straight after a capture.
 
 ### PR #1 — static masks
 
-[PR #1](https://github.com/croc100/Reticle/pull/1) is a deliberate draft. Eighty-seven tests
-pass in CI, but the fixes move where mask pixels land on screen and no headless test can
+[PR #1](https://github.com/croc100/Reticle/pull/1) is a deliberate draft. Its filename and
+redaction fixes went to `main` with #32; what is left moves where mask pixels land on screen and no headless test can
 confirm that. Draft status is the signal that these checks are still owed, not that the code
 is unfinished.
 
@@ -50,9 +61,6 @@ is unfinished.
   position lower down. Solid fill was never affected, so it proves nothing here.
 - [ ] **Multi-monitor with a negative origin** — a display placed left of or above the main
   one. The offset arithmetic is signed and untested against that.
-- [ ] **PII redaction on real text.** Capture an email address and a phone number with
-  `autoRedactPII` on. Both must be covered, and lines holding only ordinary numbers (a year,
-  a port, a version) must now be left alone.
 - [ ] **Retina vs non-Retina.** `scaleFactor` conversion is unit-tested only against
   synthetic values. One capture on a 1× external display.
 
@@ -81,7 +89,8 @@ is unfinished.
 
 - **`App/` is absent from `.swiftlint.yml`'s `included` list.** Adding it will surface a backlog;
   do it deliberately.
-- **`ReticleOverlay` is barely tested** (only its shortcut table) and is the largest module.
+- **`ReticleOverlay` is lightly tested** (shortcuts, previews, the final crop) and is the largest
+  module.
 - `Sources/ReticleOverlay/OverlayView.swift` and `Editor/Annotation.swift` are excluded from
   SwiftLint.
 - The site overrides css-select, css-what and domutils because svgo pins vulnerable versions.
