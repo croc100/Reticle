@@ -1,5 +1,7 @@
 import AppKit
 import Defaults
+import ImageIO
+import ReticleCore
 import ReticleVision
 import SwiftUI
 
@@ -56,7 +58,7 @@ private struct ClipboardHistoryView: View {
     @State private var searchText = ""
     @Default(.clipboardHistoryLimit) private var limit
 
-    private var filtered: [ClipboardItem] {
+    private var filtered: [ClipboardEntry] {
         guard !searchText.isEmpty else { return manager.items }
         return manager.items.filter { $0.displayText.localizedCaseInsensitiveContains(searchText) }
     }
@@ -118,7 +120,7 @@ private struct ClipboardHistoryView: View {
 // MARK: - ClipboardRowView
 
 private struct ClipboardRowView: View {
-    let item: ClipboardItem
+    let item: ClipboardEntry
     let onCopy: () -> Void
 
     @State private var isHovered = false
@@ -131,8 +133,8 @@ private struct ClipboardRowView: View {
                 case .text:
                     Image(systemName: "doc.text").frame(width: 32, height: 32)
                         .foregroundStyle(.secondary)
-                case .image(let img):
-                    Image(nsImage: img)
+                case .image(let image):
+                    Image(decorative: image.thumbnail, scale: 1)
                         .resizable().scaledToFill()
                         .frame(width: 32, height: 32)
                         .clipShape(RoundedRectangle(cornerRadius: 4))
@@ -144,7 +146,7 @@ private struct ClipboardRowView: View {
                 Text(item.displayText)
                     .lineLimit(2)
                     .font(.system(size: 12))
-                Text(typeLabel)
+                Text(item.typeLabel)
                     .font(.caption2).foregroundStyle(.tertiary)
             }
 
@@ -164,13 +166,6 @@ private struct ClipboardRowView: View {
         .onHover { isHovered = $0 }
         .onTapGesture(count: 2) { onCopy() }
     }
-
-    private var typeLabel: String {
-        switch item {
-        case .text(let s): return "\(s.count) characters"
-        case .image(let i): return "Image \(Int(i.size.width))×\(Int(i.size.height))"
-        }
-    }
 }
 
 // MARK: - ClipboardItemActions
@@ -178,7 +173,7 @@ private struct ClipboardRowView: View {
 /// What you can do with a clipboard entry without leaving the list: the
 /// shortest path from "I copied that earlier" to a link, a pin, or text.
 private struct ClipboardItemActions: View {
-    let item: ClipboardItem
+    let item: ClipboardEntry
 
     var body: some View {
         Button("Copy") { ClipboardHistoryManager.shared.copyToClipboard(item) }
@@ -192,12 +187,14 @@ private struct ClipboardItemActions: View {
             Button("Upload as Text File") { UploadService.shared.uploadText(text) }
         }
 
-        if let image = item.cgImage {
+        if case .image(let entry) = item {
             Divider()
-            Button("Upload") { UploadService.shared.uploadImage(image, named: "clipboard.png") }
-            Button("Pin to Screen") { PinToScreenPanel.pin(image: image) }
-            Button("Extract Text (OCR)") { runOCR(on: image) }
-            Button("Save as PNG…") { save(image) }
+            Button("Upload") {
+                withImage(entry) { UploadService.shared.uploadImage($0, named: "clipboard.png") }
+            }
+            Button("Pin to Screen") { withImage(entry) { PinToScreenPanel.pin(image: $0) } }
+            Button("Extract Text (OCR)") { withImage(entry, runOCR) }
+            Button("Save as PNG…") { withImage(entry, save) }
         }
 
         Divider()
@@ -205,6 +202,15 @@ private struct ClipboardItemActions: View {
     }
 
     // MARK: Actions
+
+    /// Decodes the retained bytes at full size, only once an action needs them —
+    /// not while SwiftUI is building the menu.
+    private func withImage(_ entry: ClipboardImage, _ action: (CGImage) -> Void) {
+        guard let source = CGImageSourceCreateWithData(entry.data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { NSSound.beep(); return }
+        action(image)
+    }
 
     private func runOCR(on image: CGImage) {
         Task {
