@@ -90,7 +90,7 @@ public enum AfterCaptureOption: String, CaseIterable, Codable, Sendable, Default
         case .scanQRCode:      return "Scan QR / barcode"
         case .pinToScreen:     return "Pin to screen"
         case .uploadToImgur:   return "Upload to Imgur"
-        case .uploadToS3:          return "Upload to Amazon S3"
+        case .uploadToS3:          return "Upload to S3"
         case .uploadCustomHTTP:    return "Upload via Custom HTTP"
         case .uploadToSFTP:        return "Upload via SFTP"
         case .shortenURL:          return "Shorten the uploaded URL"
