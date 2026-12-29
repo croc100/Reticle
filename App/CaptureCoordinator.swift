@@ -9,6 +9,7 @@ import ReticlePipeline
 import ReticleUploaders
 import ReticleVision
 import Foundation
+import ScreenCaptureKit
 
 /// Top-level coordinator — owns the full ShareX-style capture flow.
 @MainActor
@@ -84,11 +85,7 @@ final class CaptureCoordinator: ObservableObject {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return nil }
 
-            var backgrounds: [(frame: CGRect, image: CGImage)] = []
-            for display in displays {
-                let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
-                backgrounds.append((frame: display.appKitFrame, image: shot.image))
-            }
+            let backgrounds = try await captureBackgrounds(for: displays)
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
             guard case .captured(let image, let sourceRect, let scale) = result else { return nil }
@@ -115,11 +112,7 @@ final class CaptureCoordinator: ObservableObject {
         do {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return nil }
-            var backgrounds: [(frame: CGRect, image: CGImage)] = []
-            for display in displays {
-                let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
-                backgrounds.append((frame: display.appKitFrame, image: shot.image))
-            }
+            let backgrounds = try await captureBackgrounds(for: displays)
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
             guard case .captured(let image, _, _) = result else { return nil }
             return image
@@ -168,13 +161,7 @@ final class CaptureCoordinator: ObservableObject {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return }
 
-            var backgrounds: [(frame: CGRect, image: CGImage)] = []
-            for display in displays {
-                let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
-                // Overlay windows are placed with AppKit frames; SCDisplay.frame is Quartz
-                // space and only matches on the primary display.
-                backgrounds.append((frame: display.appKitFrame, image: shot.image))
-            }
+            let backgrounds = try await captureBackgrounds(for: displays)
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
             guard case .captured(let image, _, _) = result else { return }
@@ -271,29 +258,26 @@ final class CaptureCoordinator: ObservableObject {
     /// coordinate space that is in, and laying displays out is exactly where
     /// getting it wrong would show.
     ///
-    /// The grabs are sequential, and each one resolves its own display, so this
-    /// costs one `SCShareableContent` query per display.  Both are addressed by
-    /// the concurrent multi-display capture on the capture-performance branch;
-    /// correctness first, and this is the slow-but-right version.
+    /// The displays are captured concurrently from one content query.
     private func runAllScreens(profileDestinations: [String]? = nil) async {
         do {
             await applyDelay()
 
-            // The display list comes from the same place as the frames, so
-            // there is nothing to pair up and no `SCDisplay` in sight.
             let layout = DisplayLayout.current
             let bounds = layout.bounds
-            guard !layout.displays.isEmpty, !bounds.isEmpty else { return }
-
-            var tiles: [DisplayCompositor.Tile] = []
-            var scale: CGFloat = 1
-            for display in layout.displays {
-                guard let placement = layout.placement(of: display.displayID) else { continue }
-                let shot = try await capturer.capture(
-                    mode: .fullScreen(displayID: display.displayID))
-                tiles.append(DisplayCompositor.Tile(placement: placement, image: shot.image))
-                scale = max(scale, shot.scaleFactor)
+            let (available, _) = try await provider.fetchContent()
+            let displays = available.filter { layout.placement(of: $0.displayID) != nil }
+            guard !displays.isEmpty, !bounds.isEmpty else {
+                throw CaptureError.noMatchingContent
             }
+
+            let shots = try await capturer.capture(displays: displays)
+            let tiles = zip(displays, shots).compactMap { display, shot in
+                layout.placement(of: display.displayID).map {
+                    DisplayCompositor.Tile(placement: $0, image: shot.image)
+                }
+            }
+            let scale = shots.map(\.scaleFactor).max() ?? 1
 
             let image = try DisplayCompositor.composite(
                 tiles: tiles, size: bounds.size, scale: scale)
@@ -373,13 +357,7 @@ final class CaptureCoordinator: ObservableObject {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return nil }
 
-            var backgrounds: [(frame: CGRect, image: CGImage)] = []
-            for display in displays {
-                let shot = try await capturer.capture(mode: .fullScreen(displayID: display.displayID))
-                // Overlay windows are placed with AppKit frames; SCDisplay.frame is Quartz
-                // space and only matches on the primary display.
-                backgrounds.append((frame: display.appKitFrame, image: shot.image))
-            }
+            let backgrounds = try await captureBackgrounds(for: displays)
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows, windowPickerMode: true)
             guard case .captured(let image, let sourceRect, let scale) = result else { return nil }
@@ -392,6 +370,27 @@ final class CaptureCoordinator: ObservableObject {
             showError(error)
             return nil
         }
+    }
+
+    // MARK: - Overlay backgrounds
+
+    /// Grabs one frozen frame per display for the overlay to draw on.
+    ///
+    /// Takes displays the caller already fetched, so the whole flow costs a
+    /// single `SCShareableContent` query.  Going through `capture(mode:)` here
+    /// instead cost two more per display — a permission probe and a second
+    /// content fetch to look up a display we were already holding.
+    ///
+    /// The displays are captured concurrently; the overlay cannot appear until
+    /// the last background is in hand, so doing them in turn put the sum of
+    /// every display's stream setup between the hotkey and anything on screen.
+    private func captureBackgrounds(
+        for displays: [SCDisplay]
+    ) async throws -> [(frame: CGRect, image: CGImage)] {
+        let shots = try await capturer.capture(displays: displays)
+        // `sourceRect` is the display frame the shot was taken from, so the
+        // pairing survives even if the list ever comes back short.
+        return shots.map { (frame: $0.sourceRect, image: $0.image) }
     }
 
     // MARK: - Scroll Capture
