@@ -50,6 +50,12 @@ Two sets are stacked and the order is forced:
 Dependabot has #21 (astro 7.4.7) and #23 (vite 8.4.4) open; both touch `site/` only and can
 go first to get them out of the way.
 
+They do not clear everything. `main` carries **7 open Dependabot alerts, all in `site/` npm
+dependencies** — 1 critical, 1 high, 5 moderate. #23 closes the critical one (vite, patched in
+8.3.7) and #21 closes the astro one, but `domutils` (high, patched in 4.1.0) and `css-what`
+(moderate, 8.1.0) are transitive and have no PR open. Worth one pass over `site/` to finish
+them rather than merging two PRs and assuming the badge went green.
+
 Suggested pass: merge the five clean ones, rebase the rest onto the new `main`, then work
 the stacks in order, and take PR #1 last.
 
