@@ -210,7 +210,9 @@ final class CaptureCoordinator: ObservableObject {
     private func openEditorForImage(_ image: CGImage) async {
         let editorResult = await overlay.showEditor(image: image, scaleFactor: previewScale)
         guard case .captured(let edited, let sourceRect, let sf) = editorResult else { return }
-        await finalize(image: edited, sourceRect: sourceRect, scaleFactor: sf)
+        await finalize(image: edited, sourceRect: sourceRect, scaleFactor: sf,
+                       profileDestinations: overlay.finishIntent.forcedDestinations,
+                       isEdit: true)
     }
 
     private func runEditorMode() async {
@@ -236,7 +238,9 @@ final class CaptureCoordinator: ObservableObject {
 
         let editorResult = await overlay.showEditor(image: cgImage, scaleFactor: scale)
         guard case .captured(let image, let sourceRect, let scaleFactor) = editorResult else { return }
-        await finalize(image: image, sourceRect: sourceRect, scaleFactor: scaleFactor)
+        await finalize(image: image, sourceRect: sourceRect, scaleFactor: scaleFactor,
+                       profileDestinations: overlay.finishIntent.forcedDestinations,
+                       isEdit: true)
     }
 
     // MARK: - Per-display capture
@@ -483,13 +487,17 @@ final class CaptureCoordinator: ObservableObject {
 
     private let maskRenderer = MaskRenderer()
 
+    /// - Parameter isEdit: the image came out of the editor, not off the screen.
+    ///   Static masks are skipped, since its position on screen means nothing, and
+    ///   so are the border and watermark, which a capture already received.
     @discardableResult
     private func finalize(
         image: CGImage,
         sourceRect: CGRect,
         scaleFactor: CGFloat,
         profileDestinations: [String]? = nil,
-        awaitUpload: Bool = false
+        awaitUpload: Bool = false,
+        isEdit: Bool = false
     ) async -> CaptureOutcome? {
         do {
             // Compute effective option set. When a workflow profile provides explicit output
@@ -522,7 +530,7 @@ final class CaptureCoordinator: ObservableObject {
             // Static masks run ahead of the pipeline.  A failure here is reported
             // rather than swallowed: falling back to `image` would save and upload
             // exactly the pixels the mask exists to cover.
-            let masks = Defaults[.staticMasks].filter(\.enabled)
+            let masks = isEdit ? [] : Defaults[.staticMasks].filter(\.enabled)
             let maskedImage: CGImage
             if masks.isEmpty {
                 maskedImage = image
@@ -564,8 +572,8 @@ final class CaptureCoordinator: ObservableObject {
             // Order: redact PII → add border → stamp watermark → print (sees final image).
             var afterCaptureTasks: [any AfterCaptureTask] = []
             if optSet.contains(.autoRedactPII) { afterCaptureTasks.append(PIIRedactionTask())   }
-            if optSet.contains(.imageBorder)   { afterCaptureTasks.append(ImageBorderTask())    }
-            if optSet.contains(.watermark)     { afterCaptureTasks.append(WatermarkTask())      }
+            if optSet.contains(.imageBorder), !isEdit   { afterCaptureTasks.append(ImageBorderTask())    }
+            if optSet.contains(.watermark), !isEdit     { afterCaptureTasks.append(WatermarkTask())      }
             if optSet.contains(.print)         { afterCaptureTasks.append(PrintTask())          }
 
             let screenshot = Screenshot(image: maskedImage, sourceRect: sourceRect, scaleFactor: scaleFactor)
