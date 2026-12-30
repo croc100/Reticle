@@ -402,7 +402,7 @@ private struct PipelineTab: View {
     private let postSaveTasks: [AfterCaptureOption]  = [.revealInFinder, .copyFilePath, .openInViewer]
     private let notifyTasks: [AfterCaptureOption]    = [.showNotification]
     private let imageTasks: [AfterCaptureOption]     = [.ocr, .scanQRCode, .autoRedactPII, .watermark,
-                                                        .imageBorder, .print, .pinToScreen]
+                                                        .imageBorder, .beautify, .print, .pinToScreen]
 
     /// The chosen provider, or "other" when the stored value is from a newer
     /// build than this one.
@@ -453,6 +453,10 @@ private struct PipelineTab: View {
 
             if options.contains(.autoRedactPII) {
                 PIISettingsSection()
+            }
+
+            if options.contains(.beautify) {
+                Section("Beautify") { BeautifyControls() }
             }
 
             let hasAnyUpload = options.contains(.uploadToImgur) || options.contains(.uploadToS3)
@@ -1484,9 +1488,12 @@ private struct WorkflowRow: View {
                     Picker("", selection: field(\.captureMode)) {
                         Text("Region").tag("region")
                         Text("Window").tag("window")
-                        Text("Full Screen").tag("fullScreen")
+                        Text("Active Window").tag("activeWindow")
+                        Text("Current Screen").tag("fullScreen")
+                        Text("All Screens").tag("allScreens")
+                        Text("Last Region").tag("lastRegion")
+                        Text("Scroll Capture").tag("scroll")
                     }
-                    .pickerStyle(.segmented)
                     .fixedSize()
                 }
 

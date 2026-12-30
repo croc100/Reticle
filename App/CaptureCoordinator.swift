@@ -232,6 +232,10 @@ final class CaptureCoordinator: ObservableObject {
         case "region":     await runOverlayCapture(profileDestinations: overrideDestinations)
         case "window":     await runWindowPicker(profileDestinations: overrideDestinations)
         case "fullScreen": await runCurrentScreen(profileDestinations: overrideDestinations)
+        case "activeWindow": await runActiveWindow(profileDestinations: overrideDestinations)
+        case "allScreens":   await runAllScreens(profileDestinations: overrideDestinations)
+        case "lastRegion":   await runLastRegion(profileDestinations: overrideDestinations)
+        case "scroll":       await runScrollCapture(profileDestinations: overrideDestinations)
         default:           await runOverlayCapture(profileDestinations: overrideDestinations)
         }
     }
@@ -360,16 +364,17 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Last Region
 
-    private func runLastRegion() async {
+    private func runLastRegion(profileDestinations: [String]? = nil) async {
         guard let stored = Defaults[.lastCaptureRect] else {
             // No previous region → fall back to overlay
-            await runOverlayCapture()
+            await runOverlayCapture(profileDestinations: profileDestinations)
             return
         }
         do {
             await applyDelay()
             let shot = try await capturer.capture(mode: .region(stored.cgRect))
-            await finalize(image: shot.image, sourceRect: shot.sourceRect, scaleFactor: shot.scaleFactor)
+            await finalize(image: shot.image, sourceRect: shot.sourceRect, scaleFactor: shot.scaleFactor,
+                           profileDestinations: profileDestinations)
         } catch { showError(error) }
     }
 
@@ -451,7 +456,7 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Scroll Capture
 
-    private func runScrollCapture() async {
+    private func runScrollCapture(profileDestinations: [String]? = nil) async {
         // Accessibility permission is required for CGEvent posting.
         guard AXIsProcessTrusted() else {
             let alert = NSAlert()
@@ -484,7 +489,8 @@ final class CaptureCoordinator: ObservableObject {
             let scroller = ScrollCapturer()
             let image    = try await scroller.capture(window: window, scrollToTop: true)
 
-            await finalize(image: image, sourceRect: frame, scaleFactor: scale)
+            await finalize(image: image, sourceRect: frame, scaleFactor: scale,
+                           profileDestinations: profileDestinations)
         } catch { showError(error) }
     }
 
@@ -525,7 +531,7 @@ final class CaptureCoordinator: ObservableObject {
 
     /// - Parameter isEdit: the image came out of the editor, not off the screen.
     ///   Static masks are skipped, since its position on screen means nothing, and
-    ///   so are the border and watermark, which a capture already received.
+    ///   so are the border, watermark and backdrop, which a capture already received.
     @discardableResult
     private func finalize(
         image: CGImage,
@@ -610,6 +616,7 @@ final class CaptureCoordinator: ObservableObject {
             if optSet.contains(.autoRedactPII) { afterCaptureTasks.append(PIIRedactionTask())   }
             if optSet.contains(.imageBorder), !isEdit   { afterCaptureTasks.append(ImageBorderTask())    }
             if optSet.contains(.watermark), !isEdit     { afterCaptureTasks.append(WatermarkTask())      }
+            if optSet.contains(.beautify), !isEdit      { afterCaptureTasks.append(BeautifyTask())       }
             if optSet.contains(.print)         { afterCaptureTasks.append(PrintTask())          }
 
             let screenshot = Screenshot(image: maskedImage, sourceRect: sourceRect, scaleFactor: scaleFactor)

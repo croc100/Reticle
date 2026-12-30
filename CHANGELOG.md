@@ -29,6 +29,8 @@ On `main` since 0.5.0, not yet tagged.
 ### Hotkeys and recording
 - Twelve more actions can be given a hotkey, among them recording, scroll capture,
   text capture and the color picker; Settings warns when one is used twice
+- Workflows can also capture the active window, all screens, the last region or a
+  scrolling window
 - **Capture Text** — pick a region and its text is copied
 - Recording options in Settings → Output: **GIF**, frames per second, **system sound**
   and upload when finished. Recordings appear in the capture history
@@ -37,7 +39,8 @@ On `main` since 0.5.0, not yet tagged.
 - **Watched folders** — new files in a folder are uploaded once they are completely
   written, set up in Settings → General
 - **Combine Images** and **Split Image**
-- **Beautify Image** — padding, round corners, shadow and a backdrop
+- **Beautify Image** — padding, round corners, shadow and a backdrop, also as an
+  after-capture step
 - **Convert Video** to H.264, HEVC or GIF, and **Video Thumbnails** as one sheet
 - **File Checksum** — CRC-32, MD5, SHA-1, SHA-256 and SHA-512, with a field to compare
 

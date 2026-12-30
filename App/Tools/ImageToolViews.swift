@@ -1,4 +1,5 @@
 import AppKit
+import Defaults
 import ReticleTools
 import SwiftUI
 
@@ -275,34 +276,17 @@ struct SplitToolView: View {
 
 struct BeautifyToolView: View {
 
-    private enum Backdrop: String, CaseIterable {
-        case violet, ocean, sunset, forest, white, dark, none
-
-        var title: String { self == .none ? "Transparent" : rawValue.capitalized }
-
-        var background: ImageBeautifier.Background {
-            switch self {
-            case .violet: return .gradient(.init(hex: 0x6A5AF9), .init(hex: 0xF857A6))
-            case .ocean: return .gradient(.init(hex: 0x2193B0), .init(hex: 0x6DD5ED))
-            case .sunset: return .gradient(.init(hex: 0xFF512F), .init(hex: 0xF9D423))
-            case .forest: return .gradient(.init(hex: 0x134E5E), .init(hex: 0x71B280))
-            case .white: return .solid(.init(hex: 0xFFFFFF))
-            case .dark: return .solid(.init(hex: 0x1E1E22))
-            case .none: return .transparent
-            }
-        }
-    }
-
     private struct Settings: Equatable {
-        var source = UUID()
-        var padding = 48.0
-        var corners = 12.0
-        var shadow = 24.0
-        var backdrop = Backdrop.violet
+        var source: UUID
+        var style: ImageBeautifier.Style
     }
 
+    @Default(.beautifyPadding) private var padding
+    @Default(.beautifyCorners) private var corners
+    @Default(.beautifyShadow) private var shadow
+    @Default(.beautifyBackdrop) private var backdrop
+    @State private var source = UUID()
     @State private var image: CGImage?
-    @State private var settings = Settings()
     @State private var result: CGImage?
     @State private var problem: String?
 
@@ -313,15 +297,7 @@ struct BeautifyToolView: View {
             } else {
                 ToolPlaceholder(text: "Drop an image here", symbol: "sparkles.rectangle.stack")
             }
-            HStack(spacing: 16) {
-                slider("Padding", $settings.padding, 0...200)
-                slider("Corners", $settings.corners, 0...60)
-                slider("Shadow", $settings.shadow, 0...80)
-                Picker("Background", selection: $settings.backdrop) {
-                    ForEach(Backdrop.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .fixedSize()
-            }
+            BeautifyControls()
             HStack {
                 Button("Choose…") { ToolFiles.choose([.image]).first.map(open) }
                 Button("Paste") { paste(reportMissing: true) }
@@ -335,11 +311,9 @@ struct BeautifyToolView: View {
         .task(id: settings) { await render() }
     }
 
-    private func slider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Slider(value: value, in: range)
-        }
+    private var settings: Settings {
+        Settings(source: source, style: ImageBeautifier.Style(
+            padding: padding, cornerRadius: corners, shadow: shadow, background: backdrop.background))
     }
 
     private func open(_ url: URL) {
@@ -361,7 +335,7 @@ struct BeautifyToolView: View {
     private func use(_ new: CGImage) {
         image = new
         problem = nil
-        settings.source = UUID()
+        source = UUID()
     }
 
     private func render() async {
@@ -369,9 +343,7 @@ struct BeautifyToolView: View {
         // Dragging a slider asks for many versions; only the last one matters.
         try? await Task.sleep(nanoseconds: 30_000_000)
         guard !Task.isCancelled else { return }
-        let style = ImageBeautifier.Style(
-            padding: settings.padding, cornerRadius: settings.corners,
-            shadow: settings.shadow, background: settings.backdrop.background)
+        let style = settings.style
         let scale = Double(NSScreen.main?.backingScaleFactor ?? 2)
         let outcome = await ToolWork.run { try ImageBeautifier.render(image, style: style, scale: scale) }
         guard !Task.isCancelled else { return }
