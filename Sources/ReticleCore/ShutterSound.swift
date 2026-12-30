@@ -1,3 +1,4 @@
+import AudioToolbox
 import Foundation
 
 /// Finds the file behind the sound chosen in Settings.
@@ -18,5 +19,18 @@ public enum ShutterSound {
             : ["/System/Library/Sounds/\(name).aiff"]
         return paths.first { FileManager.default.fileExists(atPath: $0) }
             .map { URL(fileURLWithPath: $0) }
+    }
+
+    /// Plays the sound without waiting for it.
+    ///
+    /// The system plays it, not Reticle. `NSSound` opens the audio device from
+    /// inside the app, which on some devices makes macOS ask for the microphone
+    /// and holds the app up until that is answered.
+    public static func play(named name: String) {
+        guard let url = url(named: name) else { return }
+        var sound: SystemSoundID = 0
+        guard AudioServicesCreateSystemSoundID(url as CFURL, &sound) == kAudioServicesNoError else { return }
+        let played = sound
+        AudioServicesPlaySystemSoundWithCompletion(played) { AudioServicesDisposeSystemSoundID(played) }
     }
 }

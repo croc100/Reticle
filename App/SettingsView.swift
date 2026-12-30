@@ -77,7 +77,7 @@ private struct GeneralTab: View {
                         }
                     }
                     .onChange(of: soundName) { new in
-                        NSSound(named: new.isEmpty ? "Grab" : new)?.play()
+                        ShutterSound.play(named: new)
                     }
                 }
             }

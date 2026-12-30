@@ -729,14 +729,9 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Helpers
 
-    /// Kept while it plays; a sound nobody holds stops at once.
-    private var shutter: NSSound?
-
     private func playShutterSound() {
         guard Defaults[.captureSoundEnabled] else { return }
-        guard let url = ShutterSound.url(named: Defaults[.captureSoundName]) else { return }
-        shutter = NSSound(contentsOf: url, byReference: true)
-        shutter?.play()
+        ShutterSound.play(named: Defaults[.captureSoundName])
     }
 
     private func showError(_ error: Error) {
