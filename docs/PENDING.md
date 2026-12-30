@@ -95,7 +95,6 @@ is unfinished.
   do it deliberately.
 - **`ReticleOverlay` is lightly tested** (shortcuts, previews, the final crop) and is the largest
   module.
-- `EditorWindowController`, `EditorViewModel` and `AnnotationCanvasView` are not used by the app;
   the overlay replaced them.
 - `Sources/ReticleOverlay/OverlayView.swift` and `Editor/Annotation.swift` are excluded from
   SwiftLint.
