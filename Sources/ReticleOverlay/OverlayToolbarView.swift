@@ -4,6 +4,8 @@ import SwiftUI
 
 struct OverlayToolbarView: View {
     @ObservedObject var vm: OverlayViewModel
+    /// Puts the tools on two rows.
+    var isNarrow = false
 
     private let regionGroup: [(AnnotationTool, String, String)] = [
         (.region,   "camera.viewfinder",  "Select Region"),
@@ -44,9 +46,17 @@ struct OverlayToolbarView: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            tools
-                .frame(height: 44)
-                .modifier(ToolbarBackground())
+            Group {
+                if isNarrow {
+                    VStack(spacing: -4) {
+                        drawingTools.frame(height: 44)
+                        HStack(spacing: 0) { effectTools; divider(); actions }.frame(height: 44)
+                    }
+                } else {
+                    HStack(spacing: 0) { drawingTools; divider(); effectTools; divider(); actions }.frame(height: 44)
+                }
+            }
+            .modifier(ToolbarBackground())
             // On a row of its own: next to the tools it would not fit on a laptop.
             if Self.hasOptions(vm.activeTool) {
                 toolOptions()
@@ -63,19 +73,29 @@ struct OverlayToolbarView: View {
         ![.region, .freehand, .select, .blackout, .crop, .eraser, .image].contains(tool)
     }
 
-    private var tools: some View {
+    /// All tools in one row need this much; scaled laptop screens have less.
+    static let fullWidth: CGFloat = 1240
+
+    private var drawingTools: some View {
         HStack(spacing: 0) {
             toolGroup(regionGroup)
             divider()
             toolGroup(shapeGroup)
             divider()
             toolGroup(textGroup)
-            divider()
+        }
+    }
+
+    private var effectTools: some View {
+        HStack(spacing: 0) {
             toolGroup(insertGroup)
             divider()
             toolGroup(effectGroup)
-            divider()
+        }
+    }
 
+    private var actions: some View {
+        HStack(spacing: 0) {
             UndoButton(vm: vm)
             RedoButton(vm: vm)
             HelpButton(vm: vm)

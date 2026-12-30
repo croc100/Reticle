@@ -16,12 +16,16 @@ final class CaptureHistoryPanel: NSPanel {
         title = "Capture History"
         isMovableByWindowBackground = true
         isFloatingPanel = false
+        hidesOnDeactivate = false
         contentView = NSHostingView(rootView: HistoryView())
         center()
     }
 
     func toggle() {
-        if isVisible { orderOut(nil) } else { makeKeyAndOrderFront(nil) }
+        // Open but behind another app counts as closed: the user cannot see it.
+        if isVisible, NSApp.isActive { orderOut(nil); return }
+        makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 }
 

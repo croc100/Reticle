@@ -45,6 +45,7 @@ final class ClipboardHistoryPanel {
         }
 
         p.makeKeyAndOrderFront(nil)
+        p.orderFrontRegardless()
         panel = p
     }
 }

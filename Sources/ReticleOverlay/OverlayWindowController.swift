@@ -142,7 +142,7 @@ public final class OverlayWindowController {
     }
 
     /// Height for the tools, their options and the shadow around them.
-    private static let toolbarStrip: CGFloat = 118
+    private static let toolbarStrip: CGFloat = 160
     private var editorToolbar: NSPanel?
     private var editorWindow: NSWindow?
     private var editorScale: CGFloat?
@@ -194,7 +194,7 @@ public final class OverlayWindowController {
         let w = window.contentView!.bounds.width
         let h = window.contentView!.bounds.height
 
-        let toolbarView = OverlayToolbarView(vm: viewModel)
+        let toolbarView = OverlayToolbarView(vm: viewModel, isNarrow: w < OverlayToolbarView.fullWidth)
         let hosting = ToolbarHostingView(rootView: toolbarView)
         hosting.wantsLayer = true
 
