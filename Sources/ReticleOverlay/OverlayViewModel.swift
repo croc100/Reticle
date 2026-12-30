@@ -58,6 +58,13 @@ final class OverlayViewModel: ObservableObject {
     /// When true: clicking a hovered window immediately fires capture (no Enter needed).
     var windowPickerMode: Bool = false
 
+    /// The whole image is chosen already, so picking a region would only end the edit.
+    var isEditor = false
+
+    func offers(_ tool: AnnotationTool) -> Bool {
+        !(isEditor && [.region, .freehand].contains(tool))
+    }
+
     // MARK: Callbacks (set by OverlayWindowController)
 
     var onDone: (() -> Void)?

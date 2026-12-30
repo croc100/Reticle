@@ -110,7 +110,7 @@ struct OverlayToolbarView: View {
     @ViewBuilder
     private func toolGroup(_ tools: [(AnnotationTool, String, String)]) -> some View {
         HStack(spacing: 2) {
-            ForEach(tools, id: \.0.rawValue) { tool, icon, tip in
+            ForEach(tools.filter { vm.offers($0.0) }, id: \.0.rawValue) { tool, icon, tip in
                 ToolbarButton(tool: tool, icon: icon, tip: tip, vm: vm)
             }
         }
@@ -124,9 +124,11 @@ struct OverlayToolbarView: View {
                  .crop, .eraser, .cursor, .image, .emoji].contains(vm.activeTool) {
                 // Highlight keeps its own color (defaults to yellow) independent of strokeColor.
                 if vm.activeTool == .highlight {
+                    ColorSwatches(color: $vm.highlightColor)
                     ColorWellRepresentable(color: $vm.highlightColor)
                         .frame(width: 28, height: 22)
                 } else {
+                    ColorSwatches(color: $vm.strokeColor)
                     ColorWellRepresentable(color: $vm.strokeColor)
                         .frame(width: 28, height: 22)
                 }
@@ -449,7 +451,7 @@ struct ColorWellRepresentable: NSViewRepresentable {
     @Binding var color: NSColor
 
     func makeNSView(context: Context) -> NSColorWell {
-        let w = NSColorWell()
+        let w = RaisedColorWell()
         w.color = color
         w.target = context.coordinator
         w.action = #selector(Coordinator.changed(_:))
@@ -472,5 +474,44 @@ private struct ToolbarBackground: ViewModifier {
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.1), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
+    }
+}
+
+/// The color panel would open behind the overlay, which covers every other window.
+private final class RaisedColorWell: NSColorWell {
+    override func activate(_ exclusive: Bool) {
+        super.activate(exclusive)
+        guard let window else { return }
+        NSColorPanel.shared.level = window.level
+        NSColorPanel.shared.orderFront(nil)
+    }
+}
+
+/// The colors people mark things with, one click away.
+private struct ColorSwatches: View {
+    @Binding var color: NSColor
+
+    private static let choices: [(name: String, color: NSColor)] = [
+        ("Red", .systemRed), ("Orange", .systemOrange), ("Yellow", .systemYellow), ("Green", .systemGreen),
+        ("Blue", .systemBlue), ("Purple", .systemPurple), ("Black", .black), ("White", .white),
+    ]
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Self.choices, id: \.name) { choice in
+                Button { color = choice.color } label: {
+                    Circle()
+                        .fill(Color(nsColor: choice.color))
+                        .frame(width: 16, height: 16)
+                        .overlay(Circle().stroke(
+                            color == choice.color ? Color.accentColor : Color.primary.opacity(0.25),
+                            lineWidth: color == choice.color ? 2.5 : 0.5))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(choice.name)
+                .accessibilityLabel(choice.name)
+            }
+        }
     }
 }

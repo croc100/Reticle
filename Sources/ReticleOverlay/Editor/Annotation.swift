@@ -41,6 +41,16 @@ public enum AnnotationTool: String, CaseIterable {
 // MARK: - Base
 
 /// All coordinates stored in flipped view-point space (top-left origin, points).
+/// The turn `drawRotated(in:)` makes, for the handles and clicks that go with it.
+enum Rotation {
+    /// Clockwise on screen, where y counts from the top.
+    static func rotate(_ point: NSPoint, around center: NSPoint, by angle: CGFloat) -> NSPoint {
+        let dx = point.x - center.x, dy = point.y - center.y
+        return NSPoint(x: center.x + dx * cos(angle) - dy * sin(angle),
+                       y: center.y + dx * sin(angle) + dy * cos(angle))
+    }
+}
+
 class Annotation: NSObject {
     var color: NSColor
     var lineWidth: CGFloat

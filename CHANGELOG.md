@@ -38,6 +38,14 @@ On `main` since 0.5.0, not yet tagged.
   **system or the microphone** (macOS 15)
   and upload when finished. Recordings appear in the capture history
 
+### Annotating
+- Tool options have a row of their own; they used to push Done off the toolbar
+- Common colors are one click away, and the color and image pickers open in front of
+  the capture instead of behind it
+- Editing a small image no longer cuts off the toolbar, which sits above the window
+- Handles of a rotated annotation follow the drawing instead of its mirror image
+- Text still being typed is kept when you press Done
+
 ### Packaging
 
 - The packaged app finds its update framework. Without this it stopped at launch

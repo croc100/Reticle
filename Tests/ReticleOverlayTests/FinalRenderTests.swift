@@ -27,6 +27,30 @@ final class FinalRenderTests: XCTestCase {
         try XCTUnwrap(NSBitmapImageRep(cgImage: image).colorAt(x: x, y: y))
     }
 
+    /// Handles and clicks have to turn the way the drawing does.
+    func testRotationMatchesTheDrawing() {
+        let center = NSPoint(x: 40, y: 30), point = NSPoint(x: 40, y: 2)
+        for angle in [CGFloat.pi / 2, 0.4, -1.1] {
+            let turn = NSAffineTransform()
+            turn.translateX(by: center.x, yBy: center.y)
+            turn.rotate(byRadians: angle)
+            turn.translateX(by: -center.x, yBy: -center.y)
+            let drawn = turn.transform(point)
+            let handle = Rotation.rotate(point, around: center, by: angle)
+            XCTAssertEqual(handle.x, drawn.x, accuracy: 0.001)
+            XCTAssertEqual(handle.y, drawn.y, accuracy: 0.001)
+        }
+        XCTAssertGreaterThan(Rotation.rotate(point, around: center, by: .pi / 2).x, center.x)
+    }
+
+    func testTheEditorOffersNoRegionTools() {
+        let model = OverlayViewModel()
+        XCTAssertTrue(model.offers(.region))
+        model.isEditor = true
+        XCTAssertFalse(model.offers(.region))
+        XCTAssertTrue(model.offers(.crop))
+    }
+
     func testSelectingTheTopReturnsTheTop() throws {
         let result = try XCTUnwrap(OverlayViewModel().renderFinalImage(
             baseCGImage: makeImage(),
