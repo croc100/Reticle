@@ -38,6 +38,8 @@ On `main` since 0.5.0, not yet tagged.
   **system or the microphone** (macOS 15)
   and upload when finished. Recordings appear in the capture history
 
+- **Scroll capture reaches the end of long pages.** It gave up after 60 small steps; it now
+  takes larger ones, up to 60,000 pixels, and Esc stops it early and keeps what it has
 - ⌘⇧V opens the clipboard history again, in a window large enough to read
 
 ### Annotating

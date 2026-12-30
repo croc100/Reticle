@@ -487,7 +487,11 @@ final class CaptureCoordinator: ObservableObject {
             let scale    = ScreenGeometry.screen(containing: frame)?.backingScaleFactor ?? 2.0
             await WindowRaiser.raise(window)
             let scroller = ScrollCapturer()
+            let status   = ScrollStatusPanel(above: frame)
+            defer { status.close() }
+            scroller.shouldStop = { status.isStopped }
             let image    = try await scroller.capture(window: window, scrollToTop: true)
+            status.close()
 
             await finalize(image: image, sourceRect: frame, scaleFactor: scale,
                            profileDestinations: profileDestinations)

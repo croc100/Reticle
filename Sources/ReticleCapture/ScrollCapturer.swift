@@ -14,14 +14,18 @@ public final class ScrollCapturer {
 
     // MARK: - Configuration
 
-    /// How many lines to scroll per step.  Matches ShareX default (3 lines).
-    public var scrollLines: Int32 = -3
+    /// How much of the window to scroll per step.  Less than half, so two frames
+    /// still share enough to be joined when a header takes part of the window.
+    public var stepFraction: CGFloat = 0.4
 
     /// Delay (nanoseconds) after each scroll event before the next capture.
     public var settleDelay: UInt64 = 300_000_000   // 300 ms
 
-    /// Maximum number of scroll steps (guard against infinite pages).
-    public var maxSteps: Int = 60
+    /// Height in pixels at which to stop: some pages never end.
+    public var maximumHeight: Int = 60_000
+
+    /// Asked before every step.  Stopping keeps what was captured so far.
+    public var shouldStop: @MainActor () -> Bool = { false }
 
     /// Number of consecutive steps with no new unique content before stopping.
     public var noProgressLimit: Int = 3
@@ -94,9 +98,11 @@ public final class ScrollCapturer {
         frames.append(first.image)
 
         var noProgressStreak = 0
+        var height = first.image.height
+        let step = Int32(max(20, window.frame.height * stepFraction))
 
-        for _ in 0..<maxSteps {
-            postScroll(lines: scrollLines)
+        while height < maximumHeight, await !shouldStop() {
+            postScroll(pixels: -step)
             try await Task.sleep(nanoseconds: settleDelay)
 
             let shot = try await capturer.capture(mode: .window(CGWindowID(window.windowID)))
@@ -115,6 +121,7 @@ public final class ScrollCapturer {
             noProgressStreak = 0
             frames.append(shot.image)
             alignments.append(alignment)
+            height += alignment.scrolled
         }
 
         return try stitch(frames, alignments: alignments)
@@ -122,13 +129,16 @@ public final class ScrollCapturer {
 
     // MARK: - CGEvent scroll
 
-    private func postScroll(lines: Int32) {
+    private func postScroll(lines: Int32) { postScroll(lines, units: .line) }
+    private func postScroll(pixels: Int32) { postScroll(pixels, units: .pixel) }
+
+    private func postScroll(_ amount: Int32, units: CGScrollEventUnit) {
         let src = CGEventSource(stateID: .hidSystemState)
         let evt = CGEvent(
             scrollWheelEvent2Source: src,
-            units: .line,
+            units: units,
             wheelCount: 1,
-            wheel1: lines,
+            wheel1: amount,
             wheel2: 0,
             wheel3: 0
         )
