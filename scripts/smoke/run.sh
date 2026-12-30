@@ -31,16 +31,20 @@ shot 01-start
 "$D" key 19 cmd shift; sleep 4; shot 02-overlay
 "$D" drag 300 120 660 360; sleep 3; shot 03-selected
 sample Reticle 1 -file "$OUT/sample.txt" >/dev/null 2>&1
-"$D" click 512 367; sleep 1; "$D" click 960 440; sleep 2; shot 03b-allowed; "$D" click 1048 422; sleep 2; shot 03b2-allowed
-rm -rf ~/Pictures/Reticle; "$D" key 19 cmd shift; sleep 4; "$D" drag 300 120 660 360; sleep 2; shot 03c-again
-if [ -z "$(ls ~/Pictures/Reticle 2>/dev/null)" ]; then "$D" key 36; sleep 3; shot 04-after-return; fi
-find ~/Pictures/Reticle -type f -ls | tee -a "$OUT/log.txt"
-FILE="$(find ~/Pictures/Reticle -type f 2>/dev/null | xargs ls -t 2>/dev/null | head -1)"
-if [ -n "$FILE" ]; then
+# macOS may ask once more, when it likes, with a dialog over the region: allow it and retry.
+W=$("$D" info | sed 's/.*0.0, 0.0, \([0-9]*\).*/\1/'); H=$("$D" info | sed 's/.*, \([0-9]*\)\.0) x.*/\1/')
+RESULT="FAIL no file"
+for try in 1 2 3 4; do
+  "$D" click $((W / 2)) $((H * 367 / 768)); sleep 2
+  rm -rf ~/Pictures/Reticle; "$D" key 19 cmd shift; sleep 4; "$D" drag 300 120 660 360; sleep 3
+  FILE="$(find ~/Pictures/Reticle -type f 2>/dev/null | head -1)"
+  [ -n "$FILE" ] || { shot "04-no-file-$try"; continue; }
   cp "$FILE" "$OUT/05-region-result.png"
   "$D" crop "$OUT/01-start.png" "$OUT/05-region-expected.png" 300 120 360 240
-  log "region: $("$D" compare "$OUT/05-region-result.png" "$OUT/05-region-expected.png" | tr '\n' ' ')"
-else log "region: FAIL no file"; fi
+  RESULT="$("$D" compare "$OUT/05-region-result.png" "$OUT/05-region-expected.png" | tr '\n' ' ')"
+  case "$RESULT" in *PASS*) break ;; esac
+done
+log "region (try $try): $RESULT"
 
 # ── Annotate, then capture ──────────────────────────────────────────────────
 "$D" key 19 cmd shift; sleep 3; "$D" key 0; sleep 1; "$D" drag 400 200 600 320; sleep 1; shot 07-arrow
