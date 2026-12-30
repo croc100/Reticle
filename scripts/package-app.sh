@@ -78,7 +78,7 @@ cp App/Info.plist "$APP/Contents/Info.plist"
 # through another build system, which leaves out the App Intents values.
 if [ "${UNIVERSAL:-0}" = 1 ]; then
   case "$(uname -m)" in arm64) OTHER=x86_64 ;; *) OTHER=arm64 ;; esac
-  echo "Building ReticleApp for $OTHER…"
+  echo "Building ReticleApp for ${OTHER}…"
   OTHER_FLAGS=(-c "$CONFIG" --product ReticleApp --triple "$OTHER-apple-macosx" --scratch-path ".build/other-chip"
     -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
   swift build "${OTHER_FLAGS[@]}"
