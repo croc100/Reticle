@@ -26,15 +26,20 @@ in the release notes.
 - [x] Arrow, blur and pixelate land in the file where they were drawn
 - [x] Capture Current Screen, straight after another capture, without the preview in it
 - [x] All tool windows and all Settings tabs open
+- [x] Capture Text reads what was selected
+- [x] Recording: the screen twice in a row, a region, and a GIF that ends at its 30 s limit, all
+  with nothing moving on screen
+- [x] ⌘⇧V opens the clipboard history
 - [x] Static masks (PR #1) cover the right place in a region and in a full-screen capture
 
 ### Still needs a real Mac
 
 - [ ] **Retina and two displays**: region capture, Capture Current Screen, Active Window and All
   Screens, with a display left of or above the main one
-- [ ] **Recording**: twice in a row, a region, a GIF past 30 s, a screen where nothing moves, with
-  system sound and with the microphone
-- [ ] **Scroll capture** on a page with a sticky header, and of a covered window
+- [ ] **Recording** with system sound and with the microphone
+- [ ] **Region recording border**: visible around the area and absent from the file
+- [ ] **Quit while recording**: the file plays afterwards
+- [ ] **Scroll capture**: a long page with a sticky header to its end, Esc part way, a covered window
 - [ ] **Paste into Slack, Figma, Pages and Preview**
 - [ ] **Clipboard history**: copy back, upload, pin, OCR and save an image entry
 - [ ] **Hotkeys**: record, clear with Delete, cancel with Esc, assign the new actions
