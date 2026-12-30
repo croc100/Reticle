@@ -187,6 +187,14 @@ public enum VideoTools {
         return result
     }
 
+    /// The first picture of a video or GIF, for a thumbnail.
+    public static func firstFrame(of url: URL) async throws -> CGImage {
+        if url.pathExtension.lowercased() == "gif" { return try ImageFile.load(url) }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        return try await generator.image(at: .zero).image
+    }
+
     static func timeLabel(_ seconds: Double) -> String {
         let whole = Int(seconds)
         let (hours, minutes, rest) = (whole / 3600, whole / 60 % 60, whole % 60)

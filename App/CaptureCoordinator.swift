@@ -52,6 +52,27 @@ final class CaptureCoordinator: ObservableObject {
     func runWorkflow(profileID: UUID)                 { exclusive { await self.runWorkflowProfile(id: profileID) } }
     func scanQRCode()                                 { exclusive { await self.runQRScan() } }
 
+    func captureText()                                { exclusive { await self.runTextCapture() } }
+
+    /// Runs an action from its hotkey.
+    func run(_ action: HotkeyAction) {
+        let recorder = ScreenRecorderController.shared
+        switch action {
+        case .captureAllScreens: captureAllScreens()
+        case .scrollCapture:     captureScroll()
+        case .captureText:       captureText()
+        case .scanCode:          scanQRCode()
+        case .colorPicker:       ColorPicker.pick()
+        case .recordRegion:      recorder.toggle { recordRegion() }
+        case .recordScreen:      recorder.toggle { recorder.startInteractive() }
+        case .editImage:         openForEditing()
+        case .uploadFile:        UploadService.shared.promptForFileUpload()
+        case .uploadClipboard:   UploadService.shared.uploadClipboard()
+        case .captureHistory:    CaptureHistoryPanel.shared.toggle()
+        case .autoCapture:       AutoCaptureManager.shared.toggle()
+        }
+    }
+
     /// Picks a region the way a capture does, then records it.
     func recordRegion()                               { exclusive { await self.runRegionRecording() } }
 
@@ -183,6 +204,21 @@ final class CaptureCoordinator: ObservableObject {
 
             let codes = try await QRCodeTool.decode(image)
             QRCodePanel.shared.show(decoded: codes)
+        } catch { showError(error) }
+    }
+
+    // MARK: - Text
+
+    /// Picks a region, copies the text in it and shows it. Nothing is saved.
+    private func runTextCapture() async {
+        guard let image = await pickRegionImage() else { return }
+        do {
+            let text = try await OCRProcessor(languages: Defaults[.ocrLanguages]).recognizeText(in: image)
+            if !text.isEmpty {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
+            OCRResultPanel.shared.show(text: text)
         } catch { showError(error) }
     }
 

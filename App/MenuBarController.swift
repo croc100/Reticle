@@ -103,6 +103,7 @@ struct MenuBarMenuView: View {
         Divider()
 
         Button("Open for Editing…") { coordinator.openForEditing() }
+        Button("Capture Text…") { coordinator.captureText() }
         Button("Color Picker") { ColorPicker.pick() }
 
         Menu("Upload") {

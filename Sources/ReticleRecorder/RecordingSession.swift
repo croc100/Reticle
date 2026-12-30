@@ -12,6 +12,8 @@ public struct RecordingConfig: Sendable {
     public var fps: Int
     /// Output format selection.
     public var format: RecordingFormat
+    /// Whether to record what the Mac plays. Ignored for GIF.
+    public var capturesAudio: Bool
     /// Where to save the output file.
     public var outputURL: URL
 
@@ -19,11 +21,13 @@ public struct RecordingConfig: Sendable {
         captureRect: CGRect? = nil,
         fps: Int = 30,
         format: RecordingFormat = .mp4,
+        capturesAudio: Bool = false,
         outputURL: URL
     ) {
         self.captureRect = captureRect
         self.fps = fps
         self.format = format
+        self.capturesAudio = capturesAudio
         self.outputURL = outputURL
     }
 }

@@ -223,9 +223,38 @@ private struct HotkeysTab: View {
     @Default(.windowPickerHotkeyMods)    var winMods
     @Default(.activeWindowHotkeyKeyCode) var activeWinCode
     @Default(.activeWindowHotkeyMods)    var activeWinMods
+    @Default(.actionHotkeys)             var actionHotkeys
+    @Default(.workflowProfiles)          var workflowProfiles
+
+    private var duplicates: Set<StoredHotkey> {
+        let main = [
+            (regionCode, regionMods), (fullCode, fullMods), (lastCode, lastMods),
+            (winCode, winMods), (activeWinCode, activeWinMods),
+        ].map { StoredHotkey(keyCode: $0.0, modifiers: $0.1) }
+        let workflows = workflowProfiles.filter(\.enabled)
+            .map { StoredHotkey(keyCode: $0.keyCode, modifiers: $0.modifiers) }
+        return StoredHotkey.duplicates(in: main + workflows + Array(actionHotkeys.values))
+    }
+
+    private func code(_ action: HotkeyAction) -> Binding<UInt32> {
+        Binding(
+            get: { actionHotkeys[action.rawValue]?.keyCode ?? 0 },
+            set: { actionHotkeys[action.rawValue, default: .init()].keyCode = $0 })
+    }
+
+    private func mods(_ action: HotkeyAction) -> Binding<UInt32> {
+        Binding(
+            get: { actionHotkeys[action.rawValue]?.modifiers ?? 0 },
+            set: { actionHotkeys[action.rawValue, default: .init()].modifiers = $0 })
+    }
 
     var body: some View {
         Form {
+            if !duplicates.isEmpty {
+                Label("\(duplicates.map(label).sorted().joined(separator: ", ")) is used more than once. Only one of the actions will run.",
+                      systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            }
             Section("Capture") {
                 HotkeyRow(label: "Capture Region",       keyCode: $regionCode, modifiers: $regionMods)
                 HotkeyRow(label: "Capture Current Screen", keyCode: $fullCode, modifiers: $fullMods)
@@ -236,9 +265,19 @@ private struct HotkeysTab: View {
                 Text("Click a shortcut, then press the new keys. Delete removes it, Esc cancels.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("Other Actions") {
+                ForEach(HotkeyAction.allCases, id: \.self) { action in
+                    HotkeyRow(label: action.title, keyCode: code(action), modifiers: mods(action))
+                }
+            }
         }
         .formStyle(.grouped)
         .padding()
+    }
+
+    private func label(_ hotkey: StoredHotkey) -> String {
+        CarbonModifiers.symbol(hotkey.modifiers)
+            + (Key(carbonKeyCode: hotkey.keyCode)?.displayName.uppercased() ?? "?")
     }
 }
 
@@ -294,6 +333,8 @@ private struct OutputTab: View {
                 Text("The file extension is set automatically from the Format above.")
                     .font(.caption).foregroundStyle(.tertiary)
             } header: { Text("Filename Pattern") }
+
+            RecordingSettingsSection()
         }
         .formStyle(.grouped)
         .padding()
@@ -1002,6 +1043,8 @@ private struct HotkeyRecorderView: NSViewRepresentable {
         @objc private func toggle() { isRecording ? stopMonitor() : startMonitor() }
 
         private func startMonitor() {
+            // A hotkey that is already taken would run instead of being recorded.
+            NotificationCenter.default.post(name: .hotkeyRecordingChanged, object: true)
             coordinator?.startRecording()
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, self.isRecording else { return event }
@@ -1018,7 +1061,10 @@ private struct HotkeyRecorderView: NSViewRepresentable {
             }
         }
         private func stopMonitor() {
-            if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
+            if let m = monitor {
+                NSEvent.removeMonitor(m); monitor = nil
+                NotificationCenter.default.post(name: .hotkeyRecordingChanged, object: false)
+            }
             coordinator?.cancelRecording()
         }
         override func viewDidMoveToWindow() {

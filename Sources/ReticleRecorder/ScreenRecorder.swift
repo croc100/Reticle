@@ -91,13 +91,23 @@ public final class ScreenRecorder: NSObject {
         streamConfig.width = geometry.width
         streamConfig.height = geometry.height
 
+        let recordsAudio = config.capturesAudio && config.format == .mp4
+        if recordsAudio {
+            streamConfig.capturesAudio = true
+            streamConfig.sampleRate = MP4Encoder.audioSampleRate
+            streamConfig.channelCount = MP4Encoder.audioChannels
+            // Not Reticle's own shutter.
+            streamConfig.excludesCurrentProcessAudio = true
+        }
+
         // Create the encoder first, then assign it under the lock.
         switch config.format {
         case .mp4:
             let encoder = try MP4Encoder(
                 outputURL: config.outputURL,
                 size: CGSize(width: geometry.width, height: geometry.height),
-                fps: fps)
+                fps: fps,
+                recordsAudio: recordsAudio)
             encoderLock.withLock { mp4Encoder = encoder }
         case .gif:
             let encoder = GIFEncoder(outputURL: config.outputURL)
@@ -107,6 +117,10 @@ public final class ScreenRecorder: NSObject {
         let filter = await SCContentFilter.display(display, from: content.windows)
         let scStream = SCStream(filter: filter, configuration: streamConfig, delegate: self)
         try scStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: callbackQueue)
+        if recordsAudio {
+            // The same queue as the picture, so the encoder is only used from one.
+            try scStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: callbackQueue)
+        }
         try await scStream.startCapture()
         stream = scStream
     }
@@ -158,7 +172,7 @@ public final class ScreenRecorder: NSObject {
         let url: URL
         do {
             if let encoder = mp4 {
-                url = try await encoder.finish()
+                url = try await encoder.finish(endTime: CMClockGetTime(CMClockGetHostTimeClock()))
             } else if let encoder = gif {
                 url = try encoder.finish(endTime: CMClockGetTime(CMClockGetHostTimeClock()).seconds)
             } else {
@@ -212,6 +226,10 @@ extension ScreenRecorder: SCStreamOutput {
         didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
         of type: SCStreamOutputType
     ) {
+        if type == .audio {
+            encoderLock.withLock { mp4Encoder }?.appendAudio(sampleBuffer)
+            return
+        }
         guard type == .screen else { return }
         // Idle and blank updates carry no picture, and one of them appended to
         // the writer fails the whole file.

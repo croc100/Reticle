@@ -4,6 +4,7 @@ import UserNotifications
 import Defaults
 import ReticleRecorder
 import ReticleCore
+import ReticleTools
 
 /// Coordinates the screen recording UI: region picker → recording → stop → pipeline.
 @MainActor
@@ -94,6 +95,7 @@ final class ScreenRecorderController: ObservableObject {
             captureRect: captureRect,
             fps: Defaults[.recordingFPS],
             format: format,
+            capturesAudio: Defaults[.recordingSystemAudio],
             outputURL: outputURL
         )
 
@@ -113,8 +115,15 @@ final class ScreenRecorderController: ObservableObject {
     private func handleFinished(url: URL) async {
         lastOutputURL = url
 
-        // Copy URL to clipboard as plain text (like ShareX's URL copy)
-        if Defaults[.recordingCopyPathToClipboard] {
+        // The upload puts its link on the clipboard and adds the history entry.
+        let uploads = Defaults[.recordingUpload]
+        if uploads {
+            UploadService.shared.uploadFile(at: url)
+        } else {
+            await addToHistory(url)
+        }
+
+        if Defaults[.recordingCopyPathToClipboard], !uploads {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(url.path, forType: .string)
         }
@@ -139,6 +148,23 @@ final class ScreenRecorderController: ObservableObject {
         if Defaults[.recordingRevealInFinder] {
             NSWorkspace.shared.activateFileViewerSelecting([url])
         }
+    }
+
+    private func addToHistory(_ url: URL) async {
+        let frame = try? await VideoTools.firstFrame(of: url)
+        CaptureHistoryManager.shared.add(HistoryItem(
+            filePath: url.path,
+            sourceRect: .zero,
+            scaleFactor: 1,
+            widthPx: frame?.width ?? 0,
+            heightPx: frame?.height ?? 0,
+            thumbnailData: frame.flatMap { CaptureHistoryManager.makeThumbnail(from: $0) },
+            title: url.lastPathComponent))
+    }
+
+    /// Starts recording, or stops the recording in progress. For the hotkeys.
+    func toggle(start: () -> Void) {
+        if isRecording { stop() } else { start() }
     }
 
     // MARK: - Status item (recording indicator in menu bar)

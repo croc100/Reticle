@@ -26,6 +26,13 @@ On `main` since 0.5.0, not yet tagged.
 - Capture history records the uploaded link, destination and deletion link, with
   search and copy / open / re-upload actions
 
+### Hotkeys and recording
+- Twelve more actions can be given a hotkey, among them recording, scroll capture,
+  text capture and the color picker; Settings warns when one is used twice
+- **Capture Text** — pick a region and its text is copied
+- Recording options in Settings → Output: **GIF**, frames per second, **system sound**
+  and upload when finished. Recordings appear in the capture history
+
 ### Tools
 - **Watched folders** — new files in a folder are uploaded once they are completely
   written, set up in Settings → General
@@ -125,6 +132,7 @@ On `main` since 0.5.0, not yet tagged.
 - Settings… in the menu bar did not open on macOS 14 and later.
 - Scroll capture brings the chosen window to the front first; a covered window used to scroll the one on top of it.
 - The S3 connection test no longer says "Connected" when access was denied.
+- A recording lasts until it is stopped, even when nothing moved at the end.
 - The countdown, the previous capture's preview and the drop zone no longer appear in captures.
 - The default shutter sound plays; it was silent.
 - Printing fits the capture on one page.
