@@ -91,9 +91,15 @@ public final class ScreenRecorder: NSObject {
         streamConfig.width = geometry.width
         streamConfig.height = geometry.height
 
-        let recordsAudio = config.capturesAudio && config.format == .mp4
-        if recordsAudio {
+        var soundOutput: SCStreamOutputType?
+        if config.format == .mp4, config.sound == .microphone, #available(macOS 15, *) {
+            guard await AVCaptureDevice.requestAccess(for: .audio) else { throw RecordingError.microphoneDenied }
+            streamConfig.captureMicrophone = true
+            soundOutput = .microphone
+        }
+        if config.format == .mp4, config.sound == .system {
             streamConfig.capturesAudio = true
+            soundOutput = .audio
             streamConfig.sampleRate = MP4Encoder.audioSampleRate
             streamConfig.channelCount = MP4Encoder.audioChannels
             // Not Reticle's own shutter.
@@ -107,7 +113,7 @@ public final class ScreenRecorder: NSObject {
                 outputURL: config.outputURL,
                 size: CGSize(width: geometry.width, height: geometry.height),
                 fps: fps,
-                recordsAudio: recordsAudio)
+                recordsAudio: soundOutput != nil)
             encoderLock.withLock { mp4Encoder = encoder }
         case .gif:
             let encoder = GIFEncoder(outputURL: config.outputURL)
@@ -117,9 +123,9 @@ public final class ScreenRecorder: NSObject {
         let filter = await SCContentFilter.display(display, from: content.windows)
         let scStream = SCStream(filter: filter, configuration: streamConfig, delegate: self)
         try scStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: callbackQueue)
-        if recordsAudio {
+        if let soundOutput {
             // The same queue as the picture, so the encoder is only used from one.
-            try scStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: callbackQueue)
+            try scStream.addStreamOutput(self, type: soundOutput, sampleHandlerQueue: callbackQueue)
         }
         try await scStream.startCapture()
         stream = scStream
@@ -226,11 +232,10 @@ extension ScreenRecorder: SCStreamOutput {
         didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
         of type: SCStreamOutputType
     ) {
-        if type == .audio {
+        guard type == .screen else {
             encoderLock.withLock { mp4Encoder }?.appendAudio(sampleBuffer)
             return
         }
-        guard type == .screen else { return }
         // Idle and blank updates carry no picture, and one of them appended to
         // the writer fails the whole file.
         guard sampleBuffer.isValid, sampleBuffer.imageBuffer != nil else { return }

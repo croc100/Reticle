@@ -6,6 +6,9 @@
     <!-- Required for ScreenCaptureKit -->
     <key>com.apple.security.screen-recording</key>
     <true/>
+    <!-- Microphone sound in screen recordings -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
     <!-- Allow saving files to user-chosen locations (~/Pictures/Centree) -->
     <key>com.apple.security.files.user-selected.read-write</key>
     <true/>

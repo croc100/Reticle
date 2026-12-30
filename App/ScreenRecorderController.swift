@@ -95,7 +95,7 @@ final class ScreenRecorderController: ObservableObject {
             captureRect: captureRect,
             fps: Defaults[.recordingFPS],
             format: format,
-            capturesAudio: Defaults[.recordingSystemAudio],
+            sound: RecordingSound(rawValue: Defaults[.recordingSound]) ?? .none,
             outputURL: outputURL
         )
 

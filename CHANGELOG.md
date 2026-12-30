@@ -34,7 +34,8 @@ On `main` since 0.5.0, not yet tagged.
 - **Pinned images** have no frame, appear where they were captured, zoom with the
   scroll wheel, fade with ⌥-scroll and close with a double-click or Esc
 - **Capture Text** — pick a region and its text is copied
-- Recording options in Settings → Output: **GIF**, frames per second, **system sound**
+- Recording options in Settings → Output: **GIF**, frames per second, sound from the
+  **system or the microphone** (macOS 15)
   and upload when finished. Recordings appear in the capture history
 
 ### Tools

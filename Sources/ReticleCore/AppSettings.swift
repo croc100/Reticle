@@ -236,8 +236,8 @@ public extension Defaults.Keys {
     static let recordingFormatRaw   = Key<String>("recordingFormatRaw",   default: "mp4")
     /// Frames per second for screen recording (10–60).
     static let recordingFPS         = Key<Int>("recordingFPS",             default: 30)
-    /// Record what the Mac plays along with the picture (MP4 only).
-    static let recordingSystemAudio = Key<Bool>("recordingSystemAudio", default: false)
+    /// Sound recorded with the picture (MP4 only): "none", "system" or "microphone".
+    static let recordingSound = Key<String>("recordingSound", default: "none")
     /// Upload the recording once it is finished.
     static let recordingUpload = Key<Bool>("recordingUpload", default: false)
     /// Copy the output file path to the clipboard after recording finishes.

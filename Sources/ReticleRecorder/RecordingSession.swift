@@ -12,8 +12,8 @@ public struct RecordingConfig: Sendable {
     public var fps: Int
     /// Output format selection.
     public var format: RecordingFormat
-    /// Whether to record what the Mac plays. Ignored for GIF.
-    public var capturesAudio: Bool
+    /// Sound to record. Ignored for GIF.
+    public var sound: RecordingSound
     /// Where to save the output file.
     public var outputURL: URL
 
@@ -21,14 +21,28 @@ public struct RecordingConfig: Sendable {
         captureRect: CGRect? = nil,
         fps: Int = 30,
         format: RecordingFormat = .mp4,
-        capturesAudio: Bool = false,
+        sound: RecordingSound = .none,
         outputURL: URL
     ) {
         self.captureRect = captureRect
         self.fps = fps
         self.format = format
-        self.capturesAudio = capturesAudio
+        self.sound = sound
         self.outputURL = outputURL
+    }
+}
+
+/// What a recording can hear.
+public enum RecordingSound: String, Sendable, CaseIterable {
+    case none
+    /// What the Mac plays.
+    case system
+    /// Needs macOS 15.
+    case microphone
+
+    public static var available: [RecordingSound] {
+        if #available(macOS 15, *) { return allCases }
+        return [.none, .system]
     }
 }
 
@@ -68,6 +82,7 @@ public enum RecordingState: Sendable {
 
 public enum RecordingError: LocalizedError {
     case permissionDenied
+    case microphoneDenied
     case noDisplay
     case alreadyRecording
     case areaTooSmall
@@ -78,6 +93,8 @@ public enum RecordingError: LocalizedError {
         switch self {
         case .permissionDenied:
             return "Screen Recording permission is required. Grant it in System Settings → Privacy & Security → Screen Recording."
+        case .microphoneDenied:
+            return "Reticle may not use the microphone. Allow it in System Settings → Privacy & Security → Microphone."
         case .noDisplay:
             return "No display found to record."
         case .alreadyRecording:
