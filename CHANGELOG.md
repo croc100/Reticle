@@ -10,7 +10,13 @@ All notable changes to Reticle are documented here.
 
 ## [Unreleased]
 
-On `main` since 0.5.0, not yet tagged.
+## [0.6.0] — 2026-12-30
+
+**0.5.0 stops at launch on every Mac, so it cannot update itself.** Download this version, or run
+`brew upgrade --cask reticle`.
+
+Known problem: static masks are placed correctly only in captures that start at the top left of the
+main display. Check region and window captures before sharing them.
 
 ### Uploads — ShareX parity
 - **ShareX `.sxcu` custom uploader import** — destinations written for ShareX work

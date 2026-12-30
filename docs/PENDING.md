@@ -11,13 +11,13 @@ displays and recordings with sound still need a real one.
 
 ---
 
-## 1. Before the next release
+## 1. What the 0.6.0 release rests on
 
 **0.5.0 does not start on any Mac.** Its DMG has no `Sparkle.framework` and the executable has no
 path to one, so macOS stops it at launch. It is also Apple silicon only, although the README and
 the site promise Intel. `scripts/package-app.sh` is fixed, and the release job now starts the app
-before publishing. Users of 0.5.0 cannot update from inside the app, because it never opens: say so
-in the release notes.
+before publishing. Users of 0.5.0 cannot update from inside the app, because it never opens; the
+0.6.0 notes say so.
 
 ### Seen working on a GitHub Mac (macOS 15, one 1× display)
 
@@ -77,7 +77,6 @@ left of the main display.
 1. **Notarization.** The first thing a new user meets is a "damaged app" warning, and the README
    asks for `xattr -dr com.apple.quarantine`. This is the biggest thing between Reticle and
    ShareX's download-and-run, and it needs a paid Apple Developer ID.
-2. **Version number.** Once §1 passes: 0.6.0, or 1.0 if notarization lands too.
 
 ---
 
@@ -101,9 +100,6 @@ left of the main display.
   SwiftLint.
 - The site overrides css-select, css-what and domutils because svgo pins vulnerable versions.
   Drop the overrides once svgo updates.
-
-- **`site/` docs describe 0.5.0.** They deploy as soon as they reach `main`, so add the new
-  captures, region recording and hotkey rules together with the release, not before.
 
 ---
 
