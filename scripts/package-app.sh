@@ -10,6 +10,7 @@
 #
 # Usage:  scripts/package-app.sh [output-dir]      (default: build)
 # Env:    CONFIG=debug|release                    (default: release)
+#         UNIVERSAL=1    for Apple silicon and Intel (default: this Mac's chip)
 
 set -euo pipefail
 
@@ -72,6 +73,19 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_PATH/ReticleApp" "$APP/Contents/MacOS/Reticle"
 cp App/Info.plist "$APP/Contents/Info.plist"
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+
+# The other chip is built on its own and joined: building both at once goes
+# through another build system, which leaves out the App Intents values.
+if [ "${UNIVERSAL:-0}" = 1 ]; then
+  case "$(uname -m)" in arm64) OTHER=x86_64 ;; *) OTHER=arm64 ;; esac
+  echo "Building ReticleApp for $OTHER…"
+  OTHER_FLAGS=(-c "$CONFIG" --product ReticleApp --triple "$OTHER-apple-macosx" --scratch-path ".build/other-chip"
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
+  swift build "${OTHER_FLAGS[@]}"
+  OTHER_BIN="$(swift build "${OTHER_FLAGS[@]}" --show-bin-path)/ReticleApp"
+  lipo -create "$BIN_PATH/ReticleApp" "$OTHER_BIN" -output "$APP/Contents/MacOS/Reticle"
+  lipo "$APP/Contents/MacOS/Reticle" -verify_arch arm64 x86_64
+fi
 chmod +x "$APP/Contents/MacOS/Reticle"
 
 # Sparkle ships as a framework; copy it in when the build produced one.

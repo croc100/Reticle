@@ -38,6 +38,11 @@ On `main` since 0.5.0, not yet tagged.
   **system or the microphone** (macOS 15)
   and upload when finished. Recordings appear in the capture history
 
+### Packaging
+
+- The packaged app finds its update framework. Without this it stopped at launch
+- One download for Apple silicon and Intel
+
 ### Tools
 - **Watched folders** — new files in a folder are uploaded once they are completely
   written, set up in Settings → General
