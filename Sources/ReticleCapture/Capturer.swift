@@ -43,12 +43,12 @@ public actor Capturer {
     // MARK: - Region
 
     private func captureRegion(_ rect: CGRect) async throws -> Screenshot {
-        let display = try await provider.display(for: rect)
+        let (display, windows) = try await provider.display(for: rect)
         let scale = display.backingScaleFactor
 
         // Capture the full display, then crop — this sidesteps SCK's sourceRect
         // coordinate space ambiguity. Optimise to sourceRect in a later phase.
-        let fullImage = try await streamCapture(display: display)
+        let fullImage = try await streamCapture(display: display, windows: windows)
         let cropped = try crop(image: fullImage, rect: rect, display: display, scale: scale)
         return Screenshot(image: cropped, sourceRect: rect, scaleFactor: scale)
     }
@@ -74,8 +74,8 @@ public actor Capturer {
     // MARK: - Full screen
 
     private func captureFullScreen(displayID: CGDirectDisplayID) async throws -> Screenshot {
-        let display = try await provider.display(withID: displayID)
-        return try await capture(display: display)
+        let (display, windows) = try await provider.display(withID: displayID)
+        return try await capture(display: display, windows: windows)
     }
 
     /// Captures a display the caller has already resolved.
@@ -83,9 +83,12 @@ public actor Capturer {
     /// The overlay and window-picker flows list every display up front, so they
     /// come through here: re-resolving each one by ID would repeat the
     /// `SCShareableContent` query once per display for content already in hand.
-    public func capture(display: SCDisplay) async throws -> Screenshot {
+    ///
+    /// `windows` are the windows on screen, from the same query; Reticle's own
+    /// floating ones among them are left out of the picture.
+    public func capture(display: SCDisplay, windows: [SCWindow]) async throws -> Screenshot {
         let scale = display.backingScaleFactor
-        let image = try await streamCapture(display: display)
+        let image = try await streamCapture(display: display, windows: windows)
         return Screenshot(image: image, sourceRect: display.appKitFrame, scaleFactor: scale)
     }
 
@@ -105,22 +108,22 @@ public actor Capturer {
     /// memory is unchanged, because the caller holds every frame at once anyway.
     ///
     /// Results come back in the order of `displays`, not the order they finished.
-    public func capture(displays: [SCDisplay]) async throws -> [Screenshot] {
+    public func capture(displays: [SCDisplay], windows: [SCWindow]) async throws -> [Screenshot] {
         // One display is the common case and a task group would only add
         // scheduling to it.
         guard displays.count > 1 else {
             guard let display = displays.first else { return [] }
-            let shot = try await capture(display: display)
+            let shot = try await capture(display: display, windows: windows)
             return [shot]
         }
 
-        let boxed = UncheckedBox(value: displays)
+        let boxed = UncheckedBox(value: (displays: displays, windows: windows))
         var collected = [Screenshot?](repeating: nil, count: displays.count)
 
         try await withThrowingTaskGroup(of: (Int, Screenshot).self) { group in
             for index in displays.indices {
                 group.addTask { [self] in
-                    let shot = try await capture(display: boxed.value[index])
+                    let shot = try await capture(display: boxed.value.displays[index], windows: boxed.value.windows)
                     return (index, shot)
                 }
             }
@@ -134,12 +137,8 @@ public actor Capturer {
 
     // MARK: - SCStream helpers
 
-    private func streamCapture(display: SCDisplay) async throws -> CGImage {
-        let filter = SCContentFilter(
-            display: display,
-            excludingApplications: [],
-            exceptingWindows: []
-        )
+    private func streamCapture(display: SCDisplay, windows: [SCWindow]) async throws -> CGImage {
+        let filter = await SCContentFilter.display(display, from: windows)
         let config = baseConfig()
         // SCDisplay.width/height are in points. Asking SCK for that many pixels gives a
         // half-resolution image on Retina displays, so request the backing pixel size.

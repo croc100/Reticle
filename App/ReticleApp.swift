@@ -24,6 +24,8 @@ struct ReticleApp: App {
         hotkeyManager.onCaptureActiveWindow  = { coord.captureActiveWindow()        }
         hotkeyManager.onWorkflow            = { id in coord.runWorkflow(profileID: id) }
 
+        hotkeyManager.onAction              = { action in coord.run(action) }
+
         AutoCaptureManager.shared.captureAction = { [coord] mode in
             switch mode {
             case .activeScreen: coord.captureCurrentScreen()

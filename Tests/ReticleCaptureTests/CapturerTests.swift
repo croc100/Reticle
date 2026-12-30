@@ -12,7 +12,7 @@ final class CapturerTests: XCTestCase {
     /// the empty list, so this must come back empty rather than throw or trap.
     func testCaptureNoDisplaysReturnsEmpty() async throws {
         let capturer = Capturer()
-        let shots = try await capturer.capture(displays: [])
+        let shots = try await capturer.capture(displays: [], windows: [])
         XCTAssertTrue(shots.isEmpty)
     }
 }

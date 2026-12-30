@@ -40,6 +40,8 @@
     <true/>
     <key>NSScreenCaptureUsageDescription</key>
     <string>Reticle needs Screen Recording access to capture your screen.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Reticle records your microphone when you choose it as the sound of a screen recording.</string>
     <key>NSAccessibilityUsageDescription</key>
     <string>Reticle needs Accessibility access for scroll capture and global hotkey recording.</string>
 	<key>NSUserActivityTypes</key>

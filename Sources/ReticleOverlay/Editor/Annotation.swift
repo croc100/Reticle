@@ -41,6 +41,16 @@ public enum AnnotationTool: String, CaseIterable {
 // MARK: - Base
 
 /// All coordinates stored in flipped view-point space (top-left origin, points).
+/// The turn `drawRotated(in:)` makes, for the handles and clicks that go with it.
+enum Rotation {
+    /// Clockwise on screen, where y counts from the top.
+    static func rotate(_ point: NSPoint, around center: NSPoint, by angle: CGFloat) -> NSPoint {
+        let dx = point.x - center.x, dy = point.y - center.y
+        return NSPoint(x: center.x + dx * cos(angle) - dy * sin(angle),
+                       y: center.y + dx * sin(angle) + dy * cos(angle))
+    }
+}
+
 class Annotation: NSObject {
     var color: NSColor
     var lineWidth: CGFloat
@@ -549,6 +559,8 @@ final class BlackoutAnnotation: Annotation, RectResizable {
 final class BlurAnnotation: Annotation, RectResizable {
     var rect: NSRect
     var radius: CGFloat
+    /// Used on screen and in the file alike: what looks hidden has to be hidden.
+    func pixelRadius(scale: CGFloat) -> CGFloat { max(radius * scale / 2, 1) }
     override var isRotatable: Bool { false }
     override var boundingRect: NSRect? { rect }
 
@@ -571,6 +583,8 @@ final class BlurAnnotation: Annotation, RectResizable {
 final class PixelateAnnotation: Annotation, RectResizable {
     var rect: NSRect
     var pixelSize: CGFloat
+    /// Side of a block, used on screen and in the file alike.
+    func blockPixels(scale: CGFloat) -> CGFloat { max(pixelSize * scale, 2) }
     override var isRotatable: Bool { false }
     override var boundingRect: NSRect? { rect }
 

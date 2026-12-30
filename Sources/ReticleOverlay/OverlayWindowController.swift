@@ -23,6 +23,7 @@ public final class OverlayWindowController {
     private var continuation: CheckedContinuation<OverlayResult, Never>?
     private var viewModel = OverlayViewModel()
     private var helpObserver: AnyCancellable?
+    private var toolObserver: AnyCancellable?
 
     /// What the user asked for when they finished — Done runs the pipeline,
     /// ⌘C and ⌘S short-circuit it.  Read it after ``show(backgrounds:)`` returns.
@@ -59,33 +60,36 @@ public final class OverlayWindowController {
         let ptW = CGFloat(image.width)  / scaleFactor
         let ptH = CGFloat(image.height) / scaleFactor
 
-        // Constrain editor window to 80% of the main screen
         guard let screen = NSScreen.main ?? NSScreen.screens.first else {
             tearDown(result: .cancelled)
             return
         }
-        let maxW = screen.visibleFrame.width  * 0.85
-        let maxH = screen.visibleFrame.height * 0.85
-        let fitScale = min(1.0, min(maxW / ptW, maxH / ptH))
-        let winW = (ptW * fitScale).rounded()
-        let winH = (ptH * fitScale).rounded()
-        let winOrigin = NSPoint(
-            x: screen.visibleFrame.midX - winW / 2,
-            y: screen.visibleFrame.midY - winH / 2
-        )
-        let winFrame = NSRect(origin: winOrigin, size: NSSize(width: winW, height: winH))
+        // The toolbar is wider than most images, so it gets a strip of the screen
+        // above the window instead of a place inside it.
+        let visible = screen.visibleFrame
+        let space = CGSize(width: visible.width * 0.9, height: visible.height - Self.toolbarStrip - 48)
+        let fitScale = min(1, space.width / ptW, space.height / ptH)
+        let imageSize = NSSize(width: (ptW * fitScale).rounded(), height: (ptH * fitScale).rounded())
+        // Room for the shortcut help around a small image.
+        let content = NSSize(width: max(imageSize.width, 560), height: max(imageSize.height, 360))
 
         let window = NSWindow(
-            contentRect: winFrame,
+            contentRect: NSRect(
+                x: (visible.midX - content.width / 2).rounded(),
+                y: (visible.minY + (visible.height - Self.toolbarStrip - 28 - content.height) / 2).rounded(),
+                width: content.width, height: content.height),
             // Fixed size: annotations are stored in view points, so resizing
             // the window would move them relative to the image.
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered, defer: false
         )
+        window.backgroundColor = .underPageBackgroundColor
         window.title = "Edit Image — Reticle"
         window.isReleasedWhenClosed = false
 
         viewModel = OverlayViewModel()
+        viewModel.isEditor = true
+        viewModel.activeTool = .arrow
         finishIntent = .pipeline
         viewModel.onDone   = { [weak self] in self?.handleDone() }
         viewModel.onCancel = { [weak self] in self?.finish(with: .cancelled) }
@@ -93,8 +97,10 @@ public final class OverlayWindowController {
         let view = OverlayView(backgroundImage: image, scaleFactor: scaleFactor)
         view.delegate = self
         view.viewModel = viewModel
-        view.frame = window.contentView!.bounds
-        view.autoresizingMask = [.width, .height]
+        view.frame = NSRect(
+            x: ((content.width - imageSize.width) / 2).rounded(),
+            y: ((content.height - imageSize.height) / 2).rounded(),
+            width: imageSize.width, height: imageSize.height)
         window.contentView!.addSubview(view)
         window.makeFirstResponder(view)
 
@@ -102,10 +108,20 @@ public final class OverlayWindowController {
         // (the view's size, not the image's: a large image is shown scaled down).
         viewModel.selectionRect = view.bounds
 
-        // Add toolbar (editor always shows toolbar)
-        addToolbar(to: window, screen: screen)
+        let strip = NSPanel(
+            contentRect: NSRect(
+                x: visible.minX, y: visible.maxY - Self.toolbarStrip,
+                width: visible.width, height: Self.toolbarStrip),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        strip.backgroundColor = .clear
+        strip.isOpaque = false
+        strip.hasShadow = false
+        strip.isReleasedWhenClosed = false
+        addToolbar(to: strip, screen: nil, helpIn: window)
 
         window.makeKeyAndOrderFront(nil)
+        window.addChildWindow(strip, ordered: .above)
+        editorToolbar = strip
         NSApp.activate(ignoringOtherApps: true)
 
         overlayViews.append(view)
@@ -125,6 +141,9 @@ public final class OverlayWindowController {
         }
     }
 
+    /// Height for the tools, their options and the shadow around them.
+    private static let toolbarStrip: CGFloat = 160
+    private var editorToolbar: NSPanel?
     private var editorWindow: NSWindow?
     private var editorScale: CGFloat?
     private var closeObserver: NSObjectProtocol?
@@ -170,13 +189,13 @@ public final class OverlayWindowController {
 
     // MARK: - Toolbar
 
-    private func addToolbar(to window: NSWindow, screen: NSScreen?) {
+    private func addToolbar(to window: NSWindow, screen: NSScreen?, helpIn helpWindow: NSWindow? = nil) {
         let safeTop: CGFloat = screen?.safeAreaInsets.top ?? 0
         let w = window.contentView!.bounds.width
         let h = window.contentView!.bounds.height
 
-        let toolbarView = OverlayToolbarView(vm: viewModel)
-        let hosting = NSHostingView(rootView: toolbarView)
+        let toolbarView = OverlayToolbarView(vm: viewModel, isNarrow: w < OverlayToolbarView.fullWidth)
+        let hosting = ToolbarHostingView(rootView: toolbarView)
         hosting.wantsLayer = true
 
         // Temporarily place offscreen so SwiftUI can compute intrinsic size
@@ -195,7 +214,11 @@ public final class OverlayWindowController {
         hosting.autoresizingMask = [.minXMargin, .maxXMargin]
         toolbarHostingView = hosting
 
-        addShortcutHelp(to: window)
+        addShortcutHelp(to: helpWindow ?? window)
+        // `@Published` reports before the change, so wait for the view to follow.
+        toolObserver = viewModel.$activeTool.dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.fitToolbar() }
 
         // Dock-like spring slide-in (overshoot cubic bezier)
         NSAnimationContext.runAnimationGroup { ctx in
@@ -204,6 +227,17 @@ public final class OverlayWindowController {
             ctx.allowsImplicitAnimation = true
             hosting.animator().frame.origin.y = finalY
         }
+    }
+
+    /// Keeps the toolbar's top edge and middle in place when its options change.
+    private func fitToolbar() {
+        guard let toolbar = toolbarHostingView else { return }
+        toolbar.layoutSubtreeIfNeeded()
+        let size = toolbar.fittingSize
+        guard size.width > 10, size.height > 10, size != toolbar.frame.size else { return }
+        toolbar.frame = NSRect(
+            x: (toolbar.frame.midX - size.width / 2).rounded(), y: toolbar.frame.maxY - size.height,
+            width: size.width, height: size.height)
     }
 
     /// The cheat sheet lives in its own hosting view so toggling it never
@@ -265,12 +299,22 @@ public final class OverlayWindowController {
         helpObserver = nil
         windows.forEach { $0.orderOut(nil) }
         windows.removeAll()
+        if let editorToolbar {
+            editorWindow?.removeChildWindow(editorToolbar)
+            editorToolbar.orderOut(nil)
+        }
+        editorToolbar = nil
+        if NSColorPanel.sharedColorPanelExists {
+            NSColorPanel.shared.close()
+            NSColorPanel.shared.level = .floating
+        }
         editorWindow?.orderOut(nil)
         editorWindow = nil
         editorScale = nil
         overlayViews.forEach { $0.stopAnimations() }
         overlayViews.removeAll()
         toolbarHostingView = nil
+        toolObserver = nil
         NSCursor.arrow.set()
         continuation?.resume(returning: result)
         continuation = nil
@@ -291,6 +335,11 @@ extension OverlayWindowController: OverlayViewDelegate {
     func overlayViewDidCancel(_ view: OverlayView) {
         finish(with: .cancelled)
     }
+}
+
+/// Takes a click while the image has the keyboard, instead of only waking up.
+private final class ToolbarHostingView: NSHostingView<OverlayToolbarView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 // MARK: - NSWindow subclass

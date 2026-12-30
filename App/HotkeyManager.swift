@@ -17,6 +17,7 @@ final class HotkeyManager {
     var onCaptureActiveWindow: (() -> Void)?
     /// Called when a workflow profile hotkey fires; receives the profile ID.
     var onWorkflow: ((UUID) -> Void)?
+    var onAction: ((HotkeyAction) -> Void)?
 
     // MARK: Private
 
@@ -27,13 +28,30 @@ final class HotkeyManager {
     private var windowPickerHotKey: HotKey?
     private var activeWindowHotKey: HotKey?
     private var workflowHotKeys: [UUID: HotKey] = [:]
+    private var actionHotKeys: [HotKey] = []
     private var observations: [Defaults.Observation] = []
+    /// While a shortcut is being recorded in Settings, no hotkey may run.
+    private var isSuspended = false
+    private var recordingObserver: NSObjectProtocol?
 
     // MARK: Init
 
     init() {
         registerAll()
         observeChanges()
+        recordingObserver = NotificationCenter.default.addObserver(
+            forName: .hotkeyRecordingChanged, object: nil, queue: .main
+        ) { [weak self] note in
+            let isRecording = note.object as? Bool ?? false
+            MainActor.assumeIsolated { self?.suspend(isRecording) }
+        }
+    }
+
+    private func suspend(_ suspended: Bool) {
+        isSuspended = suspended
+        let main = [regionHotKey, fullscreenHotKey, clipboardHotKey, lastRegionHotKey,
+                    windowPickerHotKey, activeWindowHotKey].compactMap { $0 }
+        for hotKey in main + Array(workflowHotKeys.values) + actionHotKeys { hotKey.isPaused = suspended }
     }
 
     // MARK: - Registration
@@ -67,6 +85,18 @@ final class HotkeyManager {
         ) { [weak self] in self?.onCaptureActiveWindow?() }
 
         registerWorkflowHotKeys()
+        registerActionHotKeys()
+    }
+
+    private func registerActionHotKeys() {
+        actionHotKeys = []
+        let stored = Defaults[.actionHotkeys]
+        actionHotKeys = HotkeyAction.allCases.compactMap { action in
+            guard let hotkey = stored[action.rawValue] else { return nil }
+            return makeHotKey(keyCode: hotkey.keyCode, modifiers: hotkey.modifiers) { [weak self] in
+                self?.onAction?(action)
+            }
+        }
     }
 
     /// ⌘⇧V, fixed.  Only taken while clipboard history is on: other apps use it
@@ -134,6 +164,9 @@ final class HotkeyManager {
             Defaults.observe(.workflowProfiles) { [weak self] _ in
                 self?.registerWorkflowHotKeys()
             },
+            Defaults.observe(.actionHotkeys) { [weak self] _ in
+                self?.registerActionHotKeys()
+            },
         ]
     }
 
@@ -145,6 +178,12 @@ final class HotkeyManager {
         let flags = CarbonModifiers.toNSFlags(modifiers)
         let hk = HotKey(key: key, modifiers: flags)
         hk.keyDownHandler = handler
+        hk.isPaused = isSuspended
         return hk
     }
+}
+
+extension Notification.Name {
+    /// Posted by the shortcut fields in Settings; `object` is whether one is recording.
+    static let hotkeyRecordingChanged = Notification.Name("ReticleHotkeyRecordingChanged")
 }

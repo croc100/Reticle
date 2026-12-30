@@ -26,6 +26,43 @@ On `main` since 0.5.0, not yet tagged.
 - Capture history records the uploaded link, destination and deletion link, with
   search and copy / open / re-upload actions
 
+### Hotkeys and recording
+- Twelve more actions can be given a hotkey, among them recording, scroll capture,
+  text capture and the color picker; Settings warns when one is used twice
+- Workflows can also capture the active window, all screens, the last region or a
+  scrolling window
+- **Pinned images** have no frame, appear where they were captured, zoom with the
+  scroll wheel, fade with ⌥-scroll and close with a double-click or Esc
+- **Capture Text** — pick a region and its text is copied
+- Recording options in Settings → Output: **GIF**, frames per second, sound from the
+  **system or the microphone** (macOS 15)
+  and upload when finished. Recordings appear in the capture history
+
+### Annotating
+- Tool options have a row of their own; they used to push Done off the toolbar
+- Common colors are one click away, and the color and image pickers open in front of
+  the capture instead of behind it
+- Editing a small image no longer cuts off the toolbar, which sits above the window
+- Handles of a rotated annotation follow the drawing instead of its mirror image
+- **Blur and pixelate are as strong in the saved file as on screen.** They were weaker
+  there, and a blur touching the edge of an image let text show through; blurred static
+  masks had the second problem too
+- Text still being typed is kept when you press Done
+
+### Packaging
+
+- The packaged app finds its update framework. Without this it stopped at launch
+- One download for Apple silicon and Intel
+
+### Tools
+- **Watched folders** — new files in a folder are uploaded once they are completely
+  written, set up in Settings → General
+- **Combine Images**, **Split Image**, and **Cut Out** to take rows or columns out
+- **Beautify Image** — padding, round corners, shadow and a backdrop, also as an
+  after-capture step
+- **Convert Video** to H.264, HEVC or GIF, and **Video Thumbnails** as one sheet
+- **File Checksum** — CRC-32, MD5, SHA-1, SHA-256 and SHA-512, with a field to compare
+
 ### System integration
 - **Services menu** — Upload with Reticle (files · images · text), Pin to Screen
   with Reticle, and Extract Text with Reticle, so a selection in any app can go
@@ -117,6 +154,11 @@ On `main` since 0.5.0, not yet tagged.
 - Settings… in the menu bar did not open on macOS 14 and later.
 - Scroll capture brings the chosen window to the front first; a covered window used to scroll the one on top of it.
 - The S3 connection test no longer says "Connected" when access was denied.
+- A recording lasts until it is stopped, even when nothing moved at the end.
+- The countdown, the previous capture's preview and the drop zone no longer appear in captures.
+- The default shutter sound plays; it was silent.
+- Printing fits the capture on one page.
+- Shortcuts receives JPEG, TIFF and WebP captures as what they are, not as PNG.
 - A failed text or QR recognition no longer quits the app.
 - Cancelling an upload is no longer reported as a failed one.
 - Editing a finished capture no longer adds the border and watermark a second time, and ⌘C / ⌘S work in the editor.

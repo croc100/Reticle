@@ -42,6 +42,7 @@ final class AfterCaptureOptionTests: XCTestCase {
         XCTAssertTrue(AfterCaptureOption.autoRedactPII.isImageTransform)
         XCTAssertTrue(AfterCaptureOption.watermark.isImageTransform)
         XCTAssertTrue(AfterCaptureOption.imageBorder.isImageTransform)
+        XCTAssertTrue(AfterCaptureOption.beautify.isImageTransform)
         XCTAssertFalse(AfterCaptureOption.saveToFile.isImageTransform)
         XCTAssertFalse(AfterCaptureOption.uploadToImgur.isImageTransform)
     }

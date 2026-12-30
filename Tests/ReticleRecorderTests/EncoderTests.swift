@@ -87,13 +87,56 @@ final class EncoderTests: XCTestCase {
             encoder.append(try makeSample(at: CMTime(value: CMTimeValue(300 + frame), timescale: 30)))
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        _ = try await encoder.finish()
+        // The screen stood still for the last two seconds.
+        _ = try await encoder.finish(endTime: CMTime(value: 370, timescale: 30))
 
         let asset = AVURLAsset(url: url, options: [AVURLAssetOverrideMIMETypeKey: "video/mp4"])
         let tracks = try await asset.loadTracks(withMediaType: .video)
         let track = try XCTUnwrap(tracks.first)
         let size = try await track.load(.naturalSize)
         XCTAssertEqual(size, CGSize(width: 320, height: 240))
+        let range = try await track.load(.timeRange)
+        XCTAssertEqual(range.duration.seconds, 70.0 / 30, accuracy: 0.05)
+    }
+
+    func testMP4WithSoundHasAnAudioTrack() async throws {
+        let encoder = try MP4Encoder(
+            outputURL: url, size: CGSize(width: 320, height: 240), fps: 30, recordsAudio: true)
+        for frame in 0..<10 {
+            let time = CMTime(value: CMTimeValue(300 + frame), timescale: 30)
+            encoder.append(try makeSample(at: time))
+            encoder.appendAudio(try makeSound(at: time))
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        _ = try await encoder.finish(endTime: CMTime(value: 310, timescale: 30))
+
+        let asset = AVURLAsset(url: url, options: [AVURLAssetOverrideMIMETypeKey: "video/mp4"])
+        let sound = try await asset.loadTracks(withMediaType: .audio)
+        XCTAssertEqual(sound.count, 1)
+    }
+
+    /// A thirtieth of a second of silence, in the layout ScreenCaptureKit uses.
+    private func makeSound(at time: CMTime) throws -> CMSampleBuffer {
+        let format = try XCTUnwrap(AVAudioFormat(
+            standardFormatWithSampleRate: Double(MP4Encoder.audioSampleRate),
+            channels: AVAudioChannelCount(MP4Encoder.audioChannels)))
+        let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1600))
+        pcm.frameLength = 1600
+        var timing = CMSampleTimingInfo(
+            duration: CMTime(value: 1, timescale: CMTimeScale(MP4Encoder.audioSampleRate)),
+            presentationTimeStamp: time, decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        CMSampleBufferCreate(
+            allocator: nil, dataBuffer: nil, dataReady: false, makeDataReadyCallback: nil, refcon: nil,
+            formatDescription: format.formatDescription, sampleCount: 1600,
+            sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+            sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &sample)
+        let buffer = try XCTUnwrap(sample)
+        let status = CMSampleBufferSetDataBufferFromAudioBufferList(
+            buffer, blockBufferAllocator: nil, blockBufferMemoryAllocator: nil,
+            flags: 0, bufferList: pcm.audioBufferList)
+        XCTAssertEqual(status, noErr)
+        return buffer
     }
 
     func testBitRateGrowsWithTheFrameButIsBounded() {

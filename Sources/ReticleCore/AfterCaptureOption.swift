@@ -43,6 +43,9 @@ public enum AfterCaptureOption: String, CaseIterable, Codable, Sendable, Default
     /// Add a coloured border (and optional drop shadow) around the image.
     case imageBorder
 
+    /// Put the image on a backdrop with padding, round corners and a shadow.
+    case beautify
+
     /// Print the captured image via the system print dialog.
     case print
 
@@ -86,6 +89,7 @@ public enum AfterCaptureOption: String, CaseIterable, Codable, Sendable, Default
         case .autoRedactPII:   return "Auto-redact PII"
         case .watermark:       return "Stamp watermark"
         case .imageBorder:     return "Add border / shadow"
+        case .beautify:        return "Beautify"
         case .print:           return "Print"
         case .scanQRCode:      return "Scan QR / barcode"
         case .pinToScreen:     return "Pin to screen"
@@ -110,6 +114,7 @@ public enum AfterCaptureOption: String, CaseIterable, Codable, Sendable, Default
         case .autoRedactPII:   return "Blurs emails, phone numbers, API keys, credit card numbers"
         case .watermark:       return "Configure text, position and style in Settings → Pipeline"
         case .imageBorder:     return "Configure thickness, colour and shadow in Settings → Pipeline"
+        case .beautify:        return "Adds a backdrop, padding, round corners and a shadow"
         case .print:           return "Opens the system print dialog with the captured image"
         case .scanQRCode:      return "Reads QR codes and barcodes in the capture via Vision"
         case .pinToScreen:     return "Floating window that stays on top"
@@ -125,7 +130,7 @@ public enum AfterCaptureOption: String, CaseIterable, Codable, Sendable, Default
     /// Tasks that transform the image (run before output tasks).
     public var isImageTransform: Bool {
         switch self {
-        case .autoRedactPII, .watermark, .imageBorder: return true
+        case .autoRedactPII, .watermark, .imageBorder, .beautify: return true
         default: return false
         }
     }
