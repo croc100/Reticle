@@ -65,12 +65,14 @@ struct OverlayToolbarView: View {
             Button("Cancel") { vm.onCancel?() }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
+                .fixedSize()
                 .padding(.horizontal, 8)
                 .keyboardShortcut(.escape, modifiers: [])
 
             Button(action: { vm.onDone?() }) {
                 Text("Done")
                     .fontWeight(.semibold)
+                    .fixedSize()
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
                     .background(vm.hasSelection ? Color.accentColor : Color.secondary.opacity(0.3))
