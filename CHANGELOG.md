@@ -38,6 +38,8 @@ On `main` since 0.5.0, not yet tagged.
   **system or the microphone** (macOS 15)
   and upload when finished. Recordings appear in the capture history
 
+- ⌘⇧V opens the clipboard history again
+
 ### Annotating
 - Tool options have a row of their own; they used to push Done off the toolbar
 - Common colors are one click away, and the color and image pickers open in front of

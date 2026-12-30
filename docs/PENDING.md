@@ -4,7 +4,7 @@ Refreshed 2026-12-30, after #38 and the tools, hotkeys and recording work in #39
 rebased, drop its copy of this file and keep this one.**
 
 **Read this first:** the working machine is Windows with no Swift toolchain, so GitHub Actions is
-the only compiler. It can also run the app: the `ci/smoke-intel` branch builds Reticle.app on a
+the only compiler. It can also run the app: the `Smoke test` workflow, started by hand, builds Reticle.app on a
 GitHub Mac, grants it screen recording, drives it with real mouse and key events, and keeps the
 screenshots as an artifact. That Mac has one 1× display and no sound input, so Retina, several
 displays and recordings with sound still need a real one.
