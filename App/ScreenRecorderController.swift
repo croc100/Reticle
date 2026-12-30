@@ -27,6 +27,7 @@ final class ScreenRecorderController: ObservableObject {
     /// window does not start another one.
     private var isStarting = false
     private var statusItem: NSStatusItem?
+    private var frame: RecordingFrame?
     private var observationTask: Task<Void, Never>?
 
     // MARK: - Actions
@@ -69,6 +70,15 @@ final class ScreenRecorderController: ObservableObject {
         }
     }
 
+    /// Finishes the recording before Reticle quits: a movie that is not closed
+    /// properly cannot be played.
+    func finishBeforeQuitting() async {
+        guard isRecording, let url = try? await recorder.stop() else { return }
+        isRecording = false
+        removeStatusItem()
+        await addToHistory(url)
+    }
+
     func cancel() {
         recorder.cancel()
         isRecording = false
@@ -99,6 +109,7 @@ final class ScreenRecorderController: ObservableObject {
             outputURL: outputURL
         )
 
+        if let captureRect { frame = RecordingFrame(around: captureRect) }
         do {
             try await recorder.start(config: config)
             isRecording = true
@@ -106,6 +117,7 @@ final class ScreenRecorderController: ObservableObject {
             showStatusItem()
             observeElapsed()
         } catch {
+            removeFrame()
             showError(error)
         }
     }
@@ -185,7 +197,13 @@ final class ScreenRecorderController: ObservableObject {
         statusItem = item
     }
 
+    private func removeFrame() {
+        frame?.close()
+        frame = nil
+    }
+
     private func removeStatusItem() {
+        removeFrame()
         if let item = statusItem {
             NSStatusBar.system.removeStatusItem(item)
             statusItem = nil

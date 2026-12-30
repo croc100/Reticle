@@ -14,14 +14,18 @@ public final class ScrollCapturer {
 
     // MARK: - Configuration
 
-    /// How many lines to scroll per step.  Matches ShareX default (3 lines).
-    public var scrollLines: Int32 = -3
+    /// How much of the window to scroll per step.  Less than half, so two frames
+    /// still share enough to be joined when a header takes part of the window.
+    public var stepFraction: CGFloat = 0.4
 
     /// Delay (nanoseconds) after each scroll event before the next capture.
     public var settleDelay: UInt64 = 300_000_000   // 300 ms
 
-    /// Maximum number of scroll steps (guard against infinite pages).
-    public var maxSteps: Int = 60
+    /// Height in pixels at which to stop: some pages never end.
+    public var maximumHeight: Int = 60_000
+
+    /// Asked before every step.  Stopping keeps what was captured so far.
+    public var shouldStop: @MainActor () -> Bool = { false }
 
     /// Number of consecutive steps with no new unique content before stopping.
     public var noProgressLimit: Int = 3
@@ -55,6 +59,9 @@ public final class ScrollCapturer {
     /// as not scrolling.  A third, so two thirds always remain to match on.
     private static let stickyLimitDivisor = 3
 
+    /// Rows at the bottom of a window that its rounded corners can reach, in pixels.
+    private static let cornerRows = 60
+
     // MARK: - Private state
 
     private let capturer = Capturer()
@@ -83,7 +90,11 @@ public final class ScrollCapturer {
 
         // Optional: scroll all the way to the top before starting.
         if scrollToTop {
-            postScroll(lines: 10_000)                    // very large positive = scroll up
+            // In many steps: one enormous step is ignored.
+            for _ in 0..<80 {
+                postScroll(pixels: 1_000)
+                try await Task.sleep(nanoseconds: 4_000_000)
+            }
             try await Task.sleep(nanoseconds: 500_000_000)
         }
 
@@ -94,9 +105,11 @@ public final class ScrollCapturer {
         frames.append(first.image)
 
         var noProgressStreak = 0
+        var height = first.image.height
+        let step = Int32(max(20, window.frame.height * stepFraction))
 
-        for _ in 0..<maxSteps {
-            postScroll(lines: scrollLines)
+        while height < maximumHeight, await !shouldStop() {
+            postScroll(pixels: -step)
             try await Task.sleep(nanoseconds: settleDelay)
 
             let shot = try await capturer.capture(mode: .window(CGWindowID(window.windowID)))
@@ -115,6 +128,7 @@ public final class ScrollCapturer {
             noProgressStreak = 0
             frames.append(shot.image)
             alignments.append(alignment)
+            height += alignment.scrolled
         }
 
         return try stitch(frames, alignments: alignments)
@@ -122,13 +136,13 @@ public final class ScrollCapturer {
 
     // MARK: - CGEvent scroll
 
-    private func postScroll(lines: Int32) {
+    private func postScroll(pixels: Int32) {
         let src = CGEventSource(stateID: .hidSystemState)
         let evt = CGEvent(
             scrollWheelEvent2Source: src,
-            units: .line,
+            units: .pixel,
             wheelCount: 1,
-            wheel1: lines,
+            wheel1: pixels,
             wheel2: 0,
             wheel3: 0
         )
@@ -394,7 +408,11 @@ public final class ScrollCapturer {
             throw ScrollCaptureError.noFrames
         }
 
-        let stickyBottom = alignments.map(\.stickyBottom).max() ?? 0
+        // The rounded corners at the bottom of a window belong in the picture once,
+        // not at the end of every strip. Never more than the frames share.
+        let shared = alignments.map { $0.stickyBottom + $0.overlap }.min() ?? 0
+        let corners = min(Self.cornerRows, shared)
+        let stickyBottom = max(corners, alignments.map(\.stickyBottom).max() ?? 0)
 
         struct Strip { let image: CGImage; let height: Int }
         var strips: [Strip] = []
