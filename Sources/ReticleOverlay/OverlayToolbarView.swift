@@ -4,6 +4,8 @@ import SwiftUI
 
 struct OverlayToolbarView: View {
     @ObservedObject var vm: OverlayViewModel
+    /// Puts the tools on two rows.
+    var isNarrow = false
 
     private let regionGroup: [(AnnotationTool, String, String)] = [
         (.region,   "camera.viewfinder",  "Select Region"),
@@ -43,20 +45,57 @@ struct OverlayToolbarView: View {
     ]
 
     var body: some View {
+        VStack(spacing: 6) {
+            Group {
+                if isNarrow {
+                    VStack(spacing: -4) {
+                        drawingTools.frame(height: 44)
+                        HStack(spacing: 0) { effectTools; divider(); actions }.frame(height: 44)
+                    }
+                } else {
+                    HStack(spacing: 0) { drawingTools; divider(); effectTools; divider(); actions }.frame(height: 44)
+                }
+            }
+            .modifier(ToolbarBackground())
+            // On a row of its own: next to the tools it would not fit on a laptop.
+            if Self.hasOptions(vm.activeTool) {
+                toolOptions()
+                    .padding(.horizontal, 8)
+                    .frame(height: 36)
+                    .modifier(ToolbarBackground())
+            }
+        }
+        .fixedSize()
+        .padding(14)
+    }
+
+    static func hasOptions(_ tool: AnnotationTool) -> Bool {
+        ![.region, .freehand, .select, .blackout, .crop, .eraser, .image].contains(tool)
+    }
+
+    /// All tools in one row need this much; scaled laptop screens have less.
+    static let fullWidth: CGFloat = 1240
+
+    private var drawingTools: some View {
         HStack(spacing: 0) {
             toolGroup(regionGroup)
             divider()
             toolGroup(shapeGroup)
             divider()
             toolGroup(textGroup)
-            divider()
+        }
+    }
+
+    private var effectTools: some View {
+        HStack(spacing: 0) {
             toolGroup(insertGroup)
             divider()
             toolGroup(effectGroup)
-            divider()
+        }
+    }
 
-            toolOptions()
-
+    private var actions: some View {
+        HStack(spacing: 0) {
             UndoButton(vm: vm)
             RedoButton(vm: vm)
             HelpButton(vm: vm)
@@ -65,12 +104,14 @@ struct OverlayToolbarView: View {
             Button("Cancel") { vm.onCancel?() }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
+                .fixedSize()
                 .padding(.horizontal, 8)
                 .keyboardShortcut(.escape, modifiers: [])
 
             Button(action: { vm.onDone?() }) {
                 Text("Done")
                     .fontWeight(.semibold)
+                    .fixedSize()
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
                     .background(vm.hasSelection ? Color.accentColor : Color.secondary.opacity(0.3))
@@ -82,11 +123,6 @@ struct OverlayToolbarView: View {
             .padding(.trailing, 8)
             .keyboardShortcut(.return, modifiers: .command)
         }
-        .frame(height: 44)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.1), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
-        .padding(14)
     }
 
     // MARK: Helpers
@@ -94,7 +130,7 @@ struct OverlayToolbarView: View {
     @ViewBuilder
     private func toolGroup(_ tools: [(AnnotationTool, String, String)]) -> some View {
         HStack(spacing: 2) {
-            ForEach(tools, id: \.0.rawValue) { tool, icon, tip in
+            ForEach(tools.filter { vm.offers($0.0) }, id: \.0.rawValue) { tool, icon, tip in
                 ToolbarButton(tool: tool, icon: icon, tip: tip, vm: vm)
             }
         }
@@ -108,9 +144,11 @@ struct OverlayToolbarView: View {
                  .crop, .eraser, .cursor, .image, .emoji].contains(vm.activeTool) {
                 // Highlight keeps its own color (defaults to yellow) independent of strokeColor.
                 if vm.activeTool == .highlight {
+                    ColorSwatches(color: $vm.highlightColor)
                     ColorWellRepresentable(color: $vm.highlightColor)
                         .frame(width: 28, height: 22)
                 } else {
+                    ColorSwatches(color: $vm.strokeColor)
                     ColorWellRepresentable(color: $vm.strokeColor)
                         .frame(width: 28, height: 22)
                 }
@@ -433,7 +471,7 @@ struct ColorWellRepresentable: NSViewRepresentable {
     @Binding var color: NSColor
 
     func makeNSView(context: Context) -> NSColorWell {
-        let w = NSColorWell()
+        let w = RaisedColorWell()
         w.color = color
         w.target = context.coordinator
         w.action = #selector(Coordinator.changed(_:))
@@ -447,5 +485,53 @@ struct ColorWellRepresentable: NSViewRepresentable {
         var parent: ColorWellRepresentable
         init(_ p: ColorWellRepresentable) { parent = p }
         @objc func changed(_ s: NSColorWell) { parent.color = s.color }
+    }
+}
+
+private struct ToolbarBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.1), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
+    }
+}
+
+/// The color panel would open behind the overlay, which covers every other window.
+private final class RaisedColorWell: NSColorWell {
+    override func activate(_ exclusive: Bool) {
+        super.activate(exclusive)
+        guard let window else { return }
+        NSColorPanel.shared.level = window.level
+        NSColorPanel.shared.orderFront(nil)
+    }
+}
+
+/// The colors people mark things with, one click away.
+private struct ColorSwatches: View {
+    @Binding var color: NSColor
+
+    private static let choices: [(name: String, color: NSColor)] = [
+        ("Red", .systemRed), ("Orange", .systemOrange), ("Yellow", .systemYellow), ("Green", .systemGreen),
+        ("Blue", .systemBlue), ("Purple", .systemPurple), ("Black", .black), ("White", .white),
+    ]
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Self.choices, id: \.name) { choice in
+                Button { color = choice.color } label: {
+                    Circle()
+                        .fill(Color(nsColor: choice.color))
+                        .frame(width: 16, height: 16)
+                        .overlay(Circle().stroke(
+                            color == choice.color ? Color.accentColor : Color.primary.opacity(0.25),
+                            lineWidth: color == choice.color ? 2.5 : 0.5))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(choice.name)
+                .accessibilityLabel(choice.name)
+            }
+        }
     }
 }

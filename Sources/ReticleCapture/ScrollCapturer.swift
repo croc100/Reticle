@@ -77,7 +77,8 @@ public final class ScrollCapturer {
 
         // Place cursor in the window centre so scroll events reach it.
         let centre = CGPoint(x: window.frame.midX, y: window.frame.midY)
-        CGDisplayMoveCursorToPoint(CGMainDisplayID(), centre)
+        // Global coordinates, so a window on a second display is reached too.
+        CGWarpMouseCursorPosition(centre)
         try await Task.sleep(nanoseconds: 150_000_000)   // 150 ms cursor settle
 
         // Optional: scroll all the way to the top before starting.

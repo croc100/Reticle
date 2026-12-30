@@ -20,25 +20,14 @@ public enum QRCodeTool {
 
     /// Finds every QR code and barcode in `image`.
     public static func decode(_ image: CGImage) async throws -> [Barcode] {
-        try await withCheckedThrowingContinuation { continuation in
-            let request = VNDetectBarcodesRequest { request, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                    return
-                }
-                let observations = request.results as? [VNBarcodeObservation] ?? []
-                let codes: [Barcode] = observations.compactMap { observation in
-                    guard let payload = observation.payloadStringValue else { return nil }
-                    let name = observation.symbology.rawValue
-                        .replacingOccurrences(of: "VNBarcodeSymbology", with: "")
-                    return Barcode(payload: payload, symbology: name)
-                }
-                continuation.resume(returning: codes)
-            }
-            do {
-                try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-            } catch {
-                continuation.resume(throwing: error)
+        try await VisionRunner.run {
+            let request = VNDetectBarcodesRequest()
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+            return (request.results ?? []).compactMap { observation in
+                guard let payload = observation.payloadStringValue else { return nil }
+                let name = observation.symbology.rawValue
+                    .replacingOccurrences(of: "VNBarcodeSymbology", with: "")
+                return Barcode(payload: payload, symbology: name)
             }
         }
     }

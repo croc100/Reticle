@@ -10,6 +10,7 @@
 #
 # Usage:  scripts/package-app.sh [output-dir]      (default: build)
 # Env:    CONFIG=debug|release                    (default: release)
+#         UNIVERSAL=1    for Apple silicon and Intel (default: this Mac's chip)
 
 set -euo pipefail
 
@@ -57,6 +58,10 @@ else
 fi
 
 # ── 2. Build ─────────────────────────────────────────────────────────────────
+# The bundle keeps Sparkle in Contents/Frameworks, where the executable only
+# looks when told to. Without this the app stops at launch.
+BUILD_FLAGS+=(-Xlinker -rpath -Xlinker @executable_path/../Frameworks)
+
 echo "Building ReticleApp ($CONFIG)…"
 swift build -c "$CONFIG" --product ReticleApp ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"}
 
@@ -68,6 +73,19 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_PATH/ReticleApp" "$APP/Contents/MacOS/Reticle"
 cp App/Info.plist "$APP/Contents/Info.plist"
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+
+# The other chip is built on its own and joined: building both at once goes
+# through another build system, which leaves out the App Intents values.
+if [ "${UNIVERSAL:-0}" = 1 ]; then
+  case "$(uname -m)" in arm64) OTHER=x86_64 ;; *) OTHER=arm64 ;; esac
+  echo "Building ReticleApp for ${OTHER}…"
+  OTHER_FLAGS=(-c "$CONFIG" --product ReticleApp --triple "$OTHER-apple-macosx" --scratch-path ".build/other-chip"
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
+  swift build "${OTHER_FLAGS[@]}"
+  OTHER_BIN="$(swift build "${OTHER_FLAGS[@]}" --show-bin-path)/ReticleApp"
+  lipo -create "$BIN_PATH/ReticleApp" "$OTHER_BIN" -output "$APP/Contents/MacOS/Reticle"
+  lipo "$APP/Contents/MacOS/Reticle" -verify_arch arm64 x86_64
+fi
 chmod +x "$APP/Contents/MacOS/Reticle"
 
 # Sparkle ships as a framework; copy it in when the build produced one.
@@ -75,6 +93,14 @@ if [ -d "$BIN_PATH/Sparkle.framework" ]; then
   mkdir -p "$APP/Contents/Frameworks"
   cp -R "$BIN_PATH/Sparkle.framework" "$APP/Contents/Frameworks/"
 fi
+
+# Every library the executable names by @rpath has to be in the bundle.
+otool -l "$APP/Contents/MacOS/Reticle" | grep -q "@executable_path/../Frameworks" \
+  || { echo "error: Reticle would not find its frameworks" >&2; exit 1; }
+otool -L "$APP/Contents/MacOS/Reticle" | awk '$1 ~ /^@rpath\// && $1 !~ /libswift/ { sub("@rpath/", "", $1); print $1 }' |
+  while read -r library; do
+    [ -e "$APP/Contents/Frameworks/$library" ] || { echo "error: $library is missing from the bundle" >&2; exit 1; }
+  done
 
 # ── 4. App Intents metadata ──────────────────────────────────────────────────
 if [ ! -x "$PROCESSOR" ]; then

@@ -97,7 +97,7 @@ jobs:
       # App Intents metadata that Shortcuts and Spotlight read.  Without that
       # step the Shortcuts actions ship but stay invisible.
       - name: Build Reticle.app
-        run: scripts/package-app.sh build
+        run: UNIVERSAL=1 scripts/package-app.sh build
 
       - name: Verify App Intents metadata
         run: |
@@ -111,6 +111,15 @@ jobs:
       # A proper Developer ID signature is needed for notarization (v1.0).
       - name: Ad-hoc sign
         run: codesign --force --deep --sign - build/Reticle.app
+
+      # Nothing else here runs the packaged app, and a bundle that cannot find a
+      # framework only shows it at launch.
+      - name: Check that the app starts
+        run: |
+          build/Reticle.app/Contents/MacOS/Reticle & APP_PID=$!
+          sleep 8
+          kill -0 "$APP_PID" || { echo "::error::Reticle stopped at launch"; exit 1; }
+          kill "$APP_PID"
 
       # ── Build DMG ─────────────────────────────────────────────────────────
       - name: Create DMG

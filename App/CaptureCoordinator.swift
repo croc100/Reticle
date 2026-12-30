@@ -52,6 +52,27 @@ final class CaptureCoordinator: ObservableObject {
     func runWorkflow(profileID: UUID)                 { exclusive { await self.runWorkflowProfile(id: profileID) } }
     func scanQRCode()                                 { exclusive { await self.runQRScan() } }
 
+    func captureText()                                { exclusive { await self.runTextCapture() } }
+
+    /// Runs an action from its hotkey.
+    func run(_ action: HotkeyAction) {
+        let recorder = ScreenRecorderController.shared
+        switch action {
+        case .captureAllScreens: captureAllScreens()
+        case .scrollCapture:     captureScroll()
+        case .captureText:       captureText()
+        case .scanCode:          scanQRCode()
+        case .colorPicker:       ColorPicker.pick()
+        case .recordRegion:      recorder.toggle { recordRegion() }
+        case .recordScreen:      recorder.toggle { recorder.startInteractive() }
+        case .editImage:         openForEditing()
+        case .uploadFile:        UploadService.shared.promptForFileUpload()
+        case .uploadClipboard:   UploadService.shared.uploadClipboard()
+        case .captureHistory:    CaptureHistoryPanel.shared.toggle()
+        case .autoCapture:       AutoCaptureManager.shared.toggle()
+        }
+    }
+
     /// Picks a region the way a capture does, then records it.
     func recordRegion()                               { exclusive { await self.runRegionRecording() } }
 
@@ -90,7 +111,7 @@ final class CaptureCoordinator: ObservableObject {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return nil }
 
-            let backgrounds = try await captureBackgrounds(for: displays)
+            let backgrounds = try await captureBackgrounds(for: displays, windows: scWindows)
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
             guard case .captured(let image, let sourceRect, let scale) = result else { return nil }
@@ -127,7 +148,7 @@ final class CaptureCoordinator: ObservableObject {
         do {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return nil }
-            let backgrounds = try await captureBackgrounds(for: displays)
+            let backgrounds = try await captureBackgrounds(for: displays, windows: scWindows)
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
             guard case .captured(let image, let rect, _) = result else { return nil }
             return (image, rect)
@@ -176,13 +197,28 @@ final class CaptureCoordinator: ObservableObject {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return }
 
-            let backgrounds = try await captureBackgrounds(for: displays)
+            let backgrounds = try await captureBackgrounds(for: displays, windows: scWindows)
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows)
             guard case .captured(let image, _, _) = result else { return }
 
             let codes = try await QRCodeTool.decode(image)
             QRCodePanel.shared.show(decoded: codes)
+        } catch { showError(error) }
+    }
+
+    // MARK: - Text
+
+    /// Picks a region, copies the text in it and shows it. Nothing is saved.
+    private func runTextCapture() async {
+        guard let image = await pickRegionImage() else { return }
+        do {
+            let text = try await OCRProcessor(languages: Defaults[.ocrLanguages]).recognizeText(in: image)
+            if !text.isEmpty {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
+            OCRResultPanel.shared.show(text: text)
         } catch { showError(error) }
     }
 
@@ -196,6 +232,10 @@ final class CaptureCoordinator: ObservableObject {
         case "region":     await runOverlayCapture(profileDestinations: overrideDestinations)
         case "window":     await runWindowPicker(profileDestinations: overrideDestinations)
         case "fullScreen": await runCurrentScreen(profileDestinations: overrideDestinations)
+        case "activeWindow": await runActiveWindow(profileDestinations: overrideDestinations)
+        case "allScreens":   await runAllScreens(profileDestinations: overrideDestinations)
+        case "lastRegion":   await runLastRegion(profileDestinations: overrideDestinations)
+        case "scroll":       await runScrollCapture(profileDestinations: overrideDestinations)
         default:           await runOverlayCapture(profileDestinations: overrideDestinations)
         }
     }
@@ -210,7 +250,9 @@ final class CaptureCoordinator: ObservableObject {
     private func openEditorForImage(_ image: CGImage) async {
         let editorResult = await overlay.showEditor(image: image, scaleFactor: previewScale)
         guard case .captured(let edited, let sourceRect, let sf) = editorResult else { return }
-        await finalize(image: edited, sourceRect: sourceRect, scaleFactor: sf)
+        await finalize(image: edited, sourceRect: sourceRect, scaleFactor: sf,
+                       profileDestinations: overlay.finishIntent.forcedDestinations,
+                       isEdit: true)
     }
 
     private func runEditorMode() async {
@@ -236,7 +278,9 @@ final class CaptureCoordinator: ObservableObject {
 
         let editorResult = await overlay.showEditor(image: cgImage, scaleFactor: scale)
         guard case .captured(let image, let sourceRect, let scaleFactor) = editorResult else { return }
-        await finalize(image: image, sourceRect: sourceRect, scaleFactor: scaleFactor)
+        await finalize(image: image, sourceRect: sourceRect, scaleFactor: scaleFactor,
+                       profileDestinations: overlay.finishIntent.forcedDestinations,
+                       isEdit: true)
     }
 
     // MARK: - Per-display capture
@@ -281,13 +325,13 @@ final class CaptureCoordinator: ObservableObject {
 
             let layout = DisplayLayout.current
             let bounds = layout.bounds
-            let (available, _) = try await provider.fetchContent()
+            let (available, windows) = try await provider.fetchContent()
             let displays = available.filter { layout.placement(of: $0.displayID) != nil }
             guard !displays.isEmpty, !bounds.isEmpty else {
                 throw CaptureError.noMatchingContent
             }
 
-            let shots = try await capturer.capture(displays: displays)
+            let shots = try await capturer.capture(displays: displays, windows: windows)
             let tiles = zip(displays, shots).compactMap { display, shot in
                 layout.placement(of: display.displayID).map {
                     DisplayCompositor.Tile(placement: $0, image: shot.image)
@@ -320,16 +364,17 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Last Region
 
-    private func runLastRegion() async {
+    private func runLastRegion(profileDestinations: [String]? = nil) async {
         guard let stored = Defaults[.lastCaptureRect] else {
             // No previous region → fall back to overlay
-            await runOverlayCapture()
+            await runOverlayCapture(profileDestinations: profileDestinations)
             return
         }
         do {
             await applyDelay()
             let shot = try await capturer.capture(mode: .region(stored.cgRect))
-            await finalize(image: shot.image, sourceRect: shot.sourceRect, scaleFactor: shot.scaleFactor)
+            await finalize(image: shot.image, sourceRect: shot.sourceRect, scaleFactor: shot.scaleFactor,
+                           profileDestinations: profileDestinations)
         } catch { showError(error) }
     }
 
@@ -373,7 +418,7 @@ final class CaptureCoordinator: ObservableObject {
             let (displays, scWindows) = try await provider.fetchContent()
             guard !displays.isEmpty else { return nil }
 
-            let backgrounds = try await captureBackgrounds(for: displays)
+            let backgrounds = try await captureBackgrounds(for: displays, windows: scWindows)
 
             let result = await overlay.show(backgrounds: backgrounds, scWindows: scWindows, windowPickerMode: true)
             guard case .captured(let image, let sourceRect, let scale) = result else { return nil }
@@ -401,9 +446,9 @@ final class CaptureCoordinator: ObservableObject {
     /// the last background is in hand, so doing them in turn put the sum of
     /// every display's stream setup between the hotkey and anything on screen.
     private func captureBackgrounds(
-        for displays: [SCDisplay]
+        for displays: [SCDisplay], windows: [SCWindow]
     ) async throws -> [(frame: CGRect, image: CGImage)] {
-        let shots = try await capturer.capture(displays: displays)
+        let shots = try await capturer.capture(displays: displays, windows: windows)
         // `sourceRect` is the display frame the shot was taken from, so the
         // pairing survives even if the list ever comes back short.
         return shots.map { (frame: $0.sourceRect, image: $0.image) }
@@ -411,7 +456,7 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Scroll Capture
 
-    private func runScrollCapture() async {
+    private func runScrollCapture(profileDestinations: [String]? = nil) async {
         // Accessibility permission is required for CGEvent posting.
         guard AXIsProcessTrusted() else {
             let alert = NSAlert()
@@ -440,10 +485,12 @@ final class CaptureCoordinator: ObservableObject {
 
             let frame    = window.appKitFrame
             let scale    = ScreenGeometry.screen(containing: frame)?.backingScaleFactor ?? 2.0
+            await WindowRaiser.raise(window)
             let scroller = ScrollCapturer()
             let image    = try await scroller.capture(window: window, scrollToTop: true)
 
-            await finalize(image: image, sourceRect: frame, scaleFactor: scale)
+            await finalize(image: image, sourceRect: frame, scaleFactor: scale,
+                           profileDestinations: profileDestinations)
         } catch { showError(error) }
     }
 
@@ -482,13 +529,17 @@ final class CaptureCoordinator: ObservableObject {
 
     private let maskRenderer = MaskRenderer()
 
+    /// - Parameter isEdit: the image came out of the editor, not off the screen.
+    ///   Static masks are skipped, since its position on screen means nothing, and
+    ///   so are the border, watermark and backdrop, which a capture already received.
     @discardableResult
     private func finalize(
         image: CGImage,
         sourceRect: CGRect,
         scaleFactor: CGFloat,
         profileDestinations: [String]? = nil,
-        awaitUpload: Bool = false
+        awaitUpload: Bool = false,
+        isEdit: Bool = false
     ) async -> CaptureOutcome? {
         do {
             // Compute effective option set. When a workflow profile provides explicit output
@@ -521,7 +572,7 @@ final class CaptureCoordinator: ObservableObject {
             // Static masks run ahead of the pipeline.  A failure here is reported
             // rather than swallowed: falling back to `image` would save and upload
             // exactly the pixels the mask exists to cover.
-            let masks = Defaults[.staticMasks].filter(\.enabled)
+            let masks = isEdit ? [] : Defaults[.staticMasks].filter(\.enabled)
             let maskedImage: CGImage
             if masks.isEmpty {
                 maskedImage = image
@@ -566,8 +617,9 @@ final class CaptureCoordinator: ObservableObject {
             // Order: redact PII → add border → stamp watermark → print (sees final image).
             var afterCaptureTasks: [any AfterCaptureTask] = []
             if optSet.contains(.autoRedactPII) { afterCaptureTasks.append(PIIRedactionTask())   }
-            if optSet.contains(.imageBorder)   { afterCaptureTasks.append(ImageBorderTask())    }
-            if optSet.contains(.watermark)     { afterCaptureTasks.append(WatermarkTask())      }
+            if optSet.contains(.imageBorder), !isEdit   { afterCaptureTasks.append(ImageBorderTask())    }
+            if optSet.contains(.watermark), !isEdit     { afterCaptureTasks.append(WatermarkTask())      }
+            if optSet.contains(.beautify), !isEdit      { afterCaptureTasks.append(BeautifyTask())       }
             if optSet.contains(.print)         { afterCaptureTasks.append(PrintTask())          }
 
             let screenshot = Screenshot(image: maskedImage, sourceRect: sourceRect, scaleFactor: scaleFactor)
@@ -603,7 +655,10 @@ final class CaptureCoordinator: ObservableObject {
 
             // Pin to screen (lives outside the pipeline, so it is handed the result)
             if optSet.contains(.pinToScreen) {
-                PinToScreenPanel.pin(image: finalImage, scaleFactor: scaleFactor)
+                // On top of what was captured, unless the image was resized or edited.
+                let isUnchanged = finalImage.width == image.width && finalImage.height == image.height
+                let origin = isUnchanged && !isEdit ? sourceRect.origin : nil
+                PinToScreenPanel.pin(image: finalImage, scaleFactor: scaleFactor, at: origin)
             }
 
             // Uploads — one service, one completion path, for every destination.
@@ -679,8 +734,7 @@ final class CaptureCoordinator: ObservableObject {
 
     private func playShutterSound() {
         guard Defaults[.captureSoundEnabled] else { return }
-        let name = Defaults[.captureSoundName]
-        NSSound(named: name.isEmpty ? "Grab" : name)?.play()
+        ShutterSound.play(named: Defaults[.captureSoundName])
     }
 
     private func showError(_ error: Error) {

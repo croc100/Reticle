@@ -29,12 +29,15 @@ public actor DisplayProvider {
     ///
     /// `rect` is in AppKit coordinates (bottom-left origin), like every rect Reticle
     /// stores, so it is compared against `appKitFrame`, not the Quartz-space `frame`.
-    public func display(for rect: CGRect) async throws -> SCDisplay {
-        let (displays, _) = try await fetchContent()
+    ///
+    /// Comes with the windows on screen, which the same query already returned.
+    func display(for rect: CGRect) async throws -> (display: SCDisplay, windows: [SCWindow]) {
+        let (displays, windows) = try await fetchContent()
         guard !displays.isEmpty else { throw CaptureError.noMatchingContent }
-        return displays.max { a, b in
+        let best = displays.max { a, b in
             a.appKitFrame.intersection(rect).area < b.appKitFrame.intersection(rect).area
-        } ?? displays[0]
+        }
+        return (best ?? displays[0], windows)
     }
 
     /// Returns the `SCWindow` matching the given `CGWindowID`, if it is currently on screen.
@@ -47,10 +50,10 @@ public actor DisplayProvider {
     }
 
     /// Returns the display matching `displayID`, or the primary display as fallback.
-    public func display(withID displayID: CGDirectDisplayID) async throws -> SCDisplay {
-        let (displays, _) = try await fetchContent()
+    func display(withID displayID: CGDirectDisplayID) async throws -> (display: SCDisplay, windows: [SCWindow]) {
+        let (displays, windows) = try await fetchContent()
         guard !displays.isEmpty else { throw CaptureError.noMatchingContent }
-        return displays.first(where: { $0.displayID == displayID }) ?? displays[0]
+        return (displays.first(where: { $0.displayID == displayID }) ?? displays[0], windows)
     }
 }
 

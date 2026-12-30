@@ -17,6 +17,7 @@ let package = Package(
         .library(name: "ReticleWorkflow", targets: ["ReticleWorkflow"]),
         .library(name: "ReticleNaming",   targets: ["ReticleNaming"]),
         .library(name: "ReticleRecorder", targets: ["ReticleRecorder"]),
+        .library(name: "ReticleTools",    targets: ["ReticleTools"]),
     ],
     dependencies: [
         // Global hotkey registration — simplest API for Carbon-based hotkeys on macOS
@@ -47,6 +48,7 @@ let package = Package(
                 .product(name: "Defaults", package: "Defaults"),
                 .product(name: "Sparkle", package: "Sparkle"),
                 "ReticleRecorder",
+                "ReticleTools",
             ],
             path: "App",
             exclude: ["Reticle.entitlements", "Info.plist"]
@@ -138,6 +140,12 @@ let package = Package(
             path: "Sources/ReticleRecorder"
         ),
 
+        // Image, file and video tools, plus the watched folder. No app dependencies.
+        .target(
+            name: "ReticleTools",
+            path: "Sources/ReticleTools"
+        ),
+
         // MARK: - Test Targets
 
         .testTarget(
@@ -187,6 +195,11 @@ let package = Package(
             name: "ReticleRecorderTests",
             dependencies: ["ReticleRecorder"],
             path: "Tests/ReticleRecorderTests"
+        ),
+        .testTarget(
+            name: "ReticleToolsTests",
+            dependencies: ["ReticleTools"],
+            path: "Tests/ReticleToolsTests"
         ),
         .testTarget(
             name: "ReticleUploadersTests",

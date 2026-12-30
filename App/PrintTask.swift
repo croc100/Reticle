@@ -23,7 +23,15 @@ struct PrintTask: AfterCaptureTask {
         view.image = nsImage
         view.imageScaling = .scaleProportionallyUpOrDown
 
-        let op = NSPrintOperation(view: view)
+        // Without this a Retina capture is wider than the paper and is cut off.
+        let info = NSPrintInfo()
+        info.horizontalPagination = .fit
+        info.verticalPagination = .fit
+        info.isHorizontallyCentered = true
+        info.isVerticallyCentered = true
+        info.orientation = cgImage.width > cgImage.height ? .landscape : .portrait
+
+        let op = NSPrintOperation(view: view, printInfo: info)
         op.showsPrintPanel = true
         op.showsProgressPanel = true
         // Run as a modal sheet; if no key window is available, run modally.

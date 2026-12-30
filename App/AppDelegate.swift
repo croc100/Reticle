@@ -18,6 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Bring the drop zone back if it was left open.
         UploadDropPanel.shared.restoreIfNeeded()
 
+        // Upload files that arrive in the folders chosen in Settings.
+        WatchedFolders.shared.start()
+
         // Put Reticle in the system Services menu.
         ServicesProvider.register()
 

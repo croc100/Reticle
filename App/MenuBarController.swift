@@ -103,6 +103,7 @@ struct MenuBarMenuView: View {
         Divider()
 
         Button("Open for Editing…") { coordinator.openForEditing() }
+        Button("Capture Text…") { coordinator.captureText() }
         Button("Color Picker") { ColorPicker.pick() }
 
         Menu("Upload") {
@@ -125,6 +126,18 @@ struct MenuBarMenuView: View {
         Menu("QR Code") {
             Button("Generate from Clipboard…") { QRCodePanel.shared.showGenerator() }
             Button("Scan Region…")             { coordinator.scanQRCode() }
+        }
+
+        Menu("Tools") {
+            Button("Combine Images…")   { ToolWindow.combine.show() }
+            Button("Split Image…")      { ToolWindow.split.show() }
+            Button("Cut Out…")          { ToolWindow.cut.show() }
+            Button("Beautify Image…")   { ToolWindow.beautify.show() }
+            Divider()
+            Button("Convert Video…")    { ToolWindow.convert.show() }
+            Button("Video Thumbnails…") { ToolWindow.sheet.show() }
+            Divider()
+            Button("File Checksum…")    { ToolWindow.checksum.show() }
         }
 
         Button(autoCapture.isRunning ? "Stop Auto Capture" : "Start Auto Capture") {

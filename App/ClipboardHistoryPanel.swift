@@ -32,6 +32,9 @@ final class ClipboardHistoryPanel {
         )
         p.title = "Clipboard History"
         p.contentViewController = hosting
+        // The controller shrinks the window to the smallest size its view allows.
+        p.contentMinSize = NSSize(width: 280, height: 240)
+        p.setContentSize(NSSize(width: 340, height: 480))
         p.level = .floating
         p.isReleasedWhenClosed = false
         p.hidesOnDeactivate = false
@@ -45,6 +48,7 @@ final class ClipboardHistoryPanel {
         }
 
         p.makeKeyAndOrderFront(nil)
+        p.orderFrontRegardless()
         panel = p
     }
 }

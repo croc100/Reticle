@@ -17,7 +17,12 @@ final class MP4Encoder {
 
     private let writer: AVAssetWriter
     private let videoInput: AVAssetWriterInput
+    private let audioInput: AVAssetWriterInput?
     private var hasStarted = false
+    private var lastFrameTime = CMTime.zero
+
+    static let audioSampleRate = 48_000
+    static let audioChannels = 2
 
     // MARK: - Init
 
@@ -25,7 +30,8 @@ final class MP4Encoder {
     ///   - outputURL: Destination `.mp4` file. Must not already exist.
     ///   - size: Frame dimensions in pixels.
     ///   - fps: Target frame rate (used for time-scale only; actual timing comes from sample buffers).
-    init(outputURL: URL, size: CGSize, fps: Int) throws {
+    ///   - recordsAudio: Adds a sound track, fed through ``appendAudio(_:)``.
+    init(outputURL: URL, size: CGSize, fps: Int, recordsAudio: Bool = false) throws {
         // Remove stale file if present (previous aborted recording)
         try? FileManager.default.removeItem(at: outputURL)
 
@@ -44,6 +50,20 @@ final class MP4Encoder {
         videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         videoInput.expectsMediaDataInRealTime = true
         writer.add(videoInput)
+
+        if recordsAudio {
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: Self.audioSampleRate,
+                AVNumberOfChannelsKey: Self.audioChannels,
+                AVEncoderBitRateKey: 160_000,
+            ])
+            input.expectsMediaDataInRealTime = true
+            writer.add(input)
+            audioInput = input
+        } else {
+            audioInput = nil
+        }
     }
 
     /// 8 Mbps suits 1080p screen content; larger frames get proportionally more.
@@ -64,17 +84,33 @@ final class MP4Encoder {
             hasStarted = true
         }
         guard videoInput.isReadyForMoreMediaData else { return }
-        videoInput.append(sampleBuffer)
+        if videoInput.append(sampleBuffer) {
+            lastFrameTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+        }
+    }
+
+    /// Feed sound from `SCStreamOutput`, on the same queue as the picture.
+    /// Sound from before the first frame is dropped.
+    func appendAudio(_ sampleBuffer: CMSampleBuffer) {
+        guard hasStarted, let audioInput, audioInput.isReadyForMoreMediaData,
+              sampleBuffer.isValid, CMSampleBufferDataIsReady(sampleBuffer) else { return }
+        audioInput.append(sampleBuffer)
     }
 
     // MARK: - Finish
 
     /// Finalizes the file. Call once on stop. Returns the output URL.
-    func finish() async throws -> URL {
+    ///
+    /// `endTime` is when the recording stopped. ScreenCaptureKit sends nothing
+    /// while the screen stands still, so without it the video would end at the
+    /// last change.
+    func finish(endTime: CMTime) async throws -> URL {
         guard hasStarted else {
             throw RecordingError.encoderFailure("No frames were written.")
         }
         videoInput.markAsFinished()
+        audioInput?.markAsFinished()
+        if endTime > lastFrameTime, writer.status == .writing { writer.endSession(atSourceTime: endTime) }
         await writer.finishWriting()
         if let error = writer.error {
             throw RecordingError.encoderFailure(error.localizedDescription)

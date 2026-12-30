@@ -1,59 +1,57 @@
 # Pending work
 
-Refreshed 2026-12-29, after the PR backlog landed (#28) together with the site dependency fixes
-(#29), recording (#30), hotkey fixes (#31) and a pass over real defects (#32, #33). **When PR #1 is rebased, drop its copy of this
-file and keep this one.**
+Refreshed 2026-12-30, after #38 and the tools, hotkeys and recording work in #39. **When PR #1 is
+rebased, drop its copy of this file and keep this one.**
 
-**Read this first:** CI covers `swift build`, `swift test` and SwiftLint. It cannot launch the
-app, so ScreenCaptureKit, the overlay, permission prompts and anything touching a window server
-are unverified by definition. The working machine is Windows with no Swift toolchain, so GitHub
-Actions is the only compiler — the repo is public, so runners are free.
+**Read this first:** the working machine is Windows with no Swift toolchain, so GitHub Actions is
+the only compiler. It can also run the app: the `Smoke test` workflow, started by hand, builds Reticle.app on a
+GitHub Mac, grants it screen recording, drives it with real mouse and key events, and keeps the
+screenshots as an artifact. That Mac has one 1× display and no sound input, so Retina, several
+displays and recordings with sound still need a real one.
 
 ---
 
-## 1. Check on a Mac before the next release
+## 1. Before the next release
 
-Everything here compiles and its pure logic is tested, but nobody has seen it run. **Do not tag
-a release until the first group passes** — a tag publishes to every user through Sparkle and
-Homebrew.
+**0.5.0 does not start on any Mac.** Its DMG has no `Sparkle.framework` and the executable has no
+path to one, so macOS stops it at launch. It is also Apple silicon only, although the README and
+the site promise Intel. `scripts/package-app.sh` is fixed, and the release job now starts the app
+before publishing. Users of 0.5.0 cannot update from inside the app, because it never opens: say so
+in the release notes.
 
-### Landed on `main`, not yet seen running
+### Seen working on a GitHub Mac (macOS 15, one 1× display)
 
-- [ ] **Region capture returns what was selected — check this first.** Select something near the
-  top of the screen. Tests showed the crop, blur, pixelate, magnify and loupe all read from the
-  vertical mirror image of the selection. #32 corrects that and covers it with synthetic images,
-  but 0.5.0 shipped the old code, so compare the two builds on a real screen.
-- [ ] **Settings… in the menu bar opens**, on macOS 13 and on 14 or later, and comes to the front.
-- [ ] **Rotated blackout.** Rotate one over text, save, and compare the file with the screen.
-- [ ] **Undo** after moving, resizing and rotating an annotation.
-- [ ] **Region capture on two displays.** Backgrounds are now captured concurrently.
-- [ ] **Overlay dimming.** Selection and hovered window stay undimmed; blur and pixelate
-  annotations still render and follow a drag.
-- [ ] **Capture Current Screen / Active Window / All Screens**, including a display placed left of
-  or above the main one.
-- [ ] **Paste into Slack, Figma, Pages and Preview.** The clipboard now offers PNG, and TIFF on
-  request.
-- [ ] **Clipboard history.** Copy back, upload, pin, OCR and save an image entry.
-- [ ] **Scroll capture** on a page with a sticky header and footer.
-- [ ] **Recording.** Record twice in a row; record a region on a Retina and on a second display;
-  let a GIF run past 30 s; record a screen where nothing moves and check the length.
-- [ ] **Hotkeys.** Record, clear with Delete, cancel with Esc, assign ⌘⌥A.
-- [ ] **Editor.** Open an image larger than the screen, blur part of it, finish: the blur must be
-  where it was drawn. Close the window with the red button, then capture again.
-- [ ] **Filename pattern** from Settings is used, with a counter that goes up.
-- [ ] **Color picker.** Escape cancels; picking does not click what is underneath.
-- [ ] **PII redaction on real text.** An email address and a phone number are covered; lines with
-  only a year, a port or a version are left alone.
-- [ ] **Preview and pin.** The preview is the right way up; a pin is the size it had on screen.
-- [ ] **S3-compatible upload** to one non-Amazon service.
-- [ ] **History survives** quitting straight after a capture.
+- [x] The packaged app starts and shows its menu
+- [x] Region capture saves exactly what was selected, compared pixel by pixel with the screen
+- [x] Arrow, blur and pixelate land in the file where they were drawn
+- [x] Capture Current Screen, straight after another capture, without the preview in it
+- [x] All tool windows and all Settings tabs open
+- [x] Static masks (PR #1) cover the right place in a region and in a full-screen capture
+
+### Still needs a real Mac
+
+- [ ] **Retina and two displays**: region capture, Capture Current Screen, Active Window and All
+  Screens, with a display left of or above the main one
+- [ ] **Recording**: twice in a row, a region, a GIF past 30 s, a screen where nothing moves, with
+  system sound and with the microphone
+- [ ] **Scroll capture** on a page with a sticky header, and of a covered window
+- [ ] **Paste into Slack, Figma, Pages and Preview**
+- [ ] **Clipboard history**: copy back, upload, pin, OCR and save an image entry
+- [ ] **Hotkeys**: record, clear with Delete, cancel with Esc, assign the new actions
+- [ ] **Color picker**: Escape cancels; picking does not click what is underneath
+- [ ] **PII redaction on real text**
+- [ ] **Uploads** to one real service, and to one S3-compatible service that is not Amazon
+- [ ] **Watched folder**: a large file copied in is uploaded once, after it is complete
+- [ ] **Update from inside the app**, from this release to the next
+- [ ] macOS 13 and 14: Settings… opens and comes to the front
 
 ### PR #1 — static masks
 
 [PR #1](https://github.com/croc100/Reticle/pull/1) is a deliberate draft. Its filename and
-redaction fixes went to `main` with #32; what is left moves where mask pixels land on screen and no headless test can
-confirm that. Draft status is the signal that these checks are still owed, not that the code
-is unfinished.
+redaction fixes went to `main` with #32; what is left moves where mask pixels land on screen. On a
+1× display region and full-screen captures are confirmed; the rest below is still owed. Until it
+is merged, `main` puts masks in the wrong place in every capture that does not start at the top
+left of the main display.
 
 - [ ] **Static mask placement.** Draw a mask over a known region, then capture full-screen,
   region, window, and on a secondary display. The mask must land on the same content every
@@ -94,8 +92,6 @@ is unfinished.
   do it deliberately.
 - **`ReticleOverlay` is lightly tested** (shortcuts, previews, the final crop) and is the largest
   module.
-- `EditorWindowController`, `EditorViewModel` and `AnnotationCanvasView` are not used by the app;
-  the overlay replaced them.
 - `Sources/ReticleOverlay/OverlayView.swift` and `Editor/Annotation.swift` are excluded from
   SwiftLint.
 - The site overrides css-select, css-what and domutils because svgo pins vulnerable versions.
@@ -111,7 +107,7 @@ is unfinished.
 | Item | Notes |
 |---|---|
 | **Notarized DMG** | See §2. |
-| **Google Drive / Dropbox** | Needs OAuth and refresh-token storage in the keychain. |
+| **Google Drive / Dropbox / OneDrive** | Needs an app registered with each service by the owner of this repository, then OAuth and refresh-token storage in the keychain. |
 
 ---
 

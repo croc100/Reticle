@@ -1,4 +1,5 @@
 import AppKit
+import ReticleCapture
 import SwiftUI
 
 // MARK: - ViewModel
@@ -47,6 +48,7 @@ final class CountdownPanel {
         p.isOpaque        = false
         p.hasShadow       = false
         p.contentView     = NSHostingView(rootView: CountdownView(vm: vm))
+        HiddenWindows.add(p)
         panel = p
     }
 }

@@ -166,6 +166,14 @@ public extension Defaults.Keys {
     /// Show the floating drop target that uploads anything dropped on it.
     static let dropZoneVisible = Key<Bool>("dropZoneVisible", default: false)
 
+    // MARK: Watched Folders
+
+    /// Paths of folders whose new files are uploaded.
+    static let watchedFolders = Key<[String]>("watchedFolders", default: [])
+
+    /// File types to upload from them, such as "png, jpg". Empty means all.
+    static let watchedFolderTypes = Key<String>("watchedFolderTypes", default: "")
+
     // MARK: Watermark
 
     /// Text template for the watermark (supports NameParser tokens such as %year%, %app%, etc.).
@@ -228,6 +236,10 @@ public extension Defaults.Keys {
     static let recordingFormatRaw   = Key<String>("recordingFormatRaw",   default: "mp4")
     /// Frames per second for screen recording (10–60).
     static let recordingFPS         = Key<Int>("recordingFPS",             default: 30)
+    /// Sound recorded with the picture (MP4 only): "none", "system" or "microphone".
+    static let recordingSound = Key<String>("recordingSound", default: "none")
+    /// Upload the recording once it is finished.
+    static let recordingUpload = Key<Bool>("recordingUpload", default: false)
     /// Copy the output file path to the clipboard after recording finishes.
     static let recordingCopyPathToClipboard = Key<Bool>("recordingCopyPathToClipboard", default: true)
     /// Show a desktop notification when the recording file is ready.

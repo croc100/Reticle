@@ -160,7 +160,9 @@ public struct MaskRenderer {
         let expanded = rect.insetBy(dx: -expand, dy: -expand).intersection(imgBounds).integral
         guard !expanded.isEmpty, let cropped = image.cropping(to: expanded) else { return nil }
 
-        let ci = CIImage(cgImage: cropped)
+        // Repeating the edge keeps the result solid. Left alone it fades out at the edge
+        // of the crop, and what it should hide shows through.
+        let ci = CIImage(cgImage: cropped).clampedToExtent()
         guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
         filter.setValue(ci, forKey: kCIInputImageKey)
         filter.setValue(max(radius, 1), forKey: kCIInputRadiusKey)

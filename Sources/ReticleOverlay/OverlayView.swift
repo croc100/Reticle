@@ -46,6 +46,8 @@ final class OverlayView: NSView {
     private var editingTextField: NSTextField?
     private var eraserDidPushUndo = false
     private var editingObserver: NSObjectProtocol?
+    /// The dark backing behind the text being typed.
+    private var editingBox: NSBox?
 
     /// ShareX-style look-and-feel options, read once when the overlay opens.
     private let options = RegionCaptureOptions.current
@@ -178,6 +180,8 @@ final class OverlayView: NSView {
     }
 
     func requestFinish() {
+        // Text still being typed is part of the picture.
+        if editingTextField != nil { window?.makeFirstResponder(self) }
         guard let vm = viewModel, let sel = vm.selectionRect else { return }
         // Apply crop if the user set one
         let effectiveSel: NSRect
@@ -349,17 +353,19 @@ final class OverlayView: NSView {
         }
 
         // Expand source crop by radius so CIGaussianBlur has real neighbours at all edges.
-        let r = ann.radius * scaleFactor
+        let r = ann.pixelRadius(scale: scaleFactor)
         let pr  = pixelRect(ann.rect)
         let imgBounds = CGRect(x: 0, y: 0, width: CGFloat(baseCGImage.width),
                                height: CGFloat(baseCGImage.height))
         let expanded  = pr.insetBy(dx: -r, dy: -r).intersection(imgBounds)
         guard !expanded.isEmpty, let cropped = baseCGImage.cropping(toBottomLeft: expanded) else { return }
 
-        let ci = CIImage(cgImage: cropped)
+        // Repeating the edge keeps the result solid. Left alone it fades out at the edge
+        // of the crop, and what it should hide shows through.
+        let ci = CIImage(cgImage: cropped).clampedToExtent()
         guard let f = CIFilter(name: "CIGaussianBlur") else { return }
         f.setValue(ci, forKey: kCIInputImageKey)
-        f.setValue(max(ann.radius, 1.0), forKey: kCIInputRadiusKey)
+        f.setValue(r, forKey: kCIInputRadiusKey)
         guard let out = f.outputImage else { return }
 
         // The region we actually want is pr relative to expanded's origin.
@@ -391,7 +397,7 @@ final class OverlayView: NSView {
         let ci = CIImage(cgImage: cropped)
         guard let f = CIFilter(name: "CIPixellate") else { return }
         f.setValue(ci, forKey: kCIInputImageKey)
-        f.setValue(max(ann.pixelSize * scaleFactor / 2, 2.0), forKey: kCIInputScaleKey)
+        f.setValue(ann.blockPixels(scale: scaleFactor), forKey: kCIInputScaleKey)
         guard let out = f.outputImage else { return }
         let sz = CGSize(width: pr.width, height: pr.height)
         guard let cg = OverlayViewModel.ciContext.createCGImage(
@@ -682,31 +688,20 @@ final class OverlayView: NSView {
         return ann.hitTest(local)
     }
 
-    /// Rotates `point` around `center` by `theta` radians clockwise in screen space
-    /// (where y=0 is the top, consistent with NSAffineTransform in a flipped NSView).
-    private func rotatePoint(_ point: NSPoint, around center: NSPoint, by theta: CGFloat) -> CGPoint {
-        guard theta != 0 else { return point }
-        let dx = point.x - center.x, dy = point.y - center.y
-        let cos = Foundation.cos(theta), sin = Foundation.sin(theta)
-        return CGPoint(
-            x: center.x + dx * cos + dy * sin,
-            y: center.y - dx * sin + dy * cos
-        )
+    private func rotatePoint(_ point: NSPoint, around center: NSPoint, by theta: CGFloat) -> NSPoint {
+        Rotation.rotate(point, around: center, by: theta)
     }
 
     /// Inverse of `rotatePoint` — used to un-rotate a hit-test point into the annotation's local space.
     private func unrotatePoint(_ point: NSPoint, around center: NSPoint, by theta: CGFloat) -> NSPoint {
-        let r = rotatePoint(point, around: center, by: -theta)
-        return NSPoint(x: r.x, y: r.y)
+        Rotation.rotate(point, around: center, by: -theta)
     }
 
     /// Transforms a delta vector (dx, dy) from screen space into the annotation's unrotated local space.
     /// Used when resizing a rotated annotation via a handle drag.
     private func unrotateVec(dx: CGFloat, dy: CGFloat, by theta: CGFloat) -> (dx: CGFloat, dy: CGFloat) {
-        guard theta != 0 else { return (dx, dy) }
-        let cos = Foundation.cos(theta), sin = Foundation.sin(theta)
-        // Inverse of the clockwise screen-space rotation formula
-        return (dx: dx * cos - dy * sin, dy: dx * sin + dy * cos)
+        let local = Rotation.rotate(NSPoint(x: dx, y: dy), around: .zero, by: -theta)
+        return (local.x, local.y)
     }
 
     private func applyRectResize(ann: Annotation, handle: Int, dx: CGFloat, dy: CGFloat,
@@ -831,6 +826,7 @@ final class OverlayView: NSView {
         box.borderColor = NSColor.white.withAlphaComponent(0.18)
         box.fillColor = NSColor.black.withAlphaComponent(0.68)
         addSubview(box)
+        editingBox = box
         addSubview(field)
         return field
     }
@@ -1422,7 +1418,7 @@ final class OverlayView: NSView {
             vm.showsShortcutHelp.toggle()
             return true
         }
-        guard let tool = AnnotationTool.forShortcut(character) else { return false }
+        guard let tool = AnnotationTool.forShortcut(character), vm.offers(tool) else { return false }
         vm.activeTool = tool
         selectedAnnotation = nil
         selectedAnnotations.removeAll()
@@ -1444,6 +1440,7 @@ final class OverlayView: NSView {
             guard let self, let field else { return }
             let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             field.removeFromSuperview(); self.editingTextField = nil
+            self.editingBox?.removeFromSuperview(); self.editingBox = nil
             if !text.isEmpty {
                 vm.addAnnotation(TextAnnotation(origin: pt, text: text,
                                                 color: vm.strokeColor, fontSize: vm.fontSize))
@@ -1468,6 +1465,7 @@ final class OverlayView: NSView {
             guard let self, let field else { return }
             let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             field.removeFromSuperview(); self.editingTextField = nil
+            self.editingBox?.removeFromSuperview(); self.editingBox = nil
             if !text.isEmpty {
                 vm.addAnnotation(TextOutlineAnnotation(origin: pt, text: text, color: vm.strokeColor, fontSize: vm.fontSize))
             }
@@ -1491,6 +1489,7 @@ final class OverlayView: NSView {
             guard let self, let field else { return }
             let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             field.removeFromSuperview(); self.editingTextField = nil
+            self.editingBox?.removeFromSuperview(); self.editingBox = nil
             if !text.isEmpty {
                 // Background is complementary to stroke: dark label ↔ light bg
                 let bg: NSColor = vm.strokeColor.isLight ? .black : .white
@@ -1525,6 +1524,7 @@ final class OverlayView: NSView {
                 balloon.text = text
             }
             field.removeFromSuperview(); self.editingTextField = nil
+            self.editingBox?.removeFromSuperview(); self.editingBox = nil
             self.needsDisplay = true
             if let obs = self.editingObserver { NotificationCenter.default.removeObserver(obs) }
             self.editingObserver = nil
@@ -1593,13 +1593,14 @@ final class OverlayView: NSView {
         box.boxType = .custom; box.cornerRadius = 8; box.borderWidth = 0.5
         box.borderColor = NSColor.white.withAlphaComponent(0.18)
         box.fillColor = NSColor.black.withAlphaComponent(0.68)
-        addSubview(box); addSubview(field); editingTextField = field; window?.makeFirstResponder(field)
+        addSubview(box); editingBox = box; addSubview(field); editingTextField = field; window?.makeFirstResponder(field)
         editingObserver = NotificationCenter.default.addObserver(
             forName: NSControl.textDidEndEditingNotification, object: field, queue: .main
         ) { [weak self, weak field] _ in
             guard let self, let field else { return }
             let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             field.removeFromSuperview(); self.editingTextField = nil
+            self.editingBox?.removeFromSuperview(); self.editingBox = nil
             if !text.isEmpty {
                 vm.addAnnotation(EmojiAnnotation(origin: pt, emoji: text, fontSize: vm.emojiSize))
             }
@@ -1642,6 +1643,8 @@ final class OverlayView: NSView {
         panel.allowedContentTypes = [.png, .jpeg, .gif, .tiff, .heic]
         panel.canChooseFiles = true; panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
+        // The overlay covers everything at the usual level.
+        if let window { panel.level = window.level }
         panel.begin { [weak self] result in
             guard result == .OK, let url = panel.url,
                   let img = NSImage(contentsOf: url) else { return }

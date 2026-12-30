@@ -25,7 +25,7 @@ public enum UploadTransport {
             (data, response) = try await URLSession.shared.upload(
                 for: request, from: body, delegate: delegate)
         } catch {
-            throw UploadError.networkError(underlying: error)
+            throw UploadError.from(error)
         }
 
         guard let http = response as? HTTPURLResponse else {
