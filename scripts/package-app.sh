@@ -57,6 +57,10 @@ else
 fi
 
 # ── 2. Build ─────────────────────────────────────────────────────────────────
+# The bundle keeps Sparkle in Contents/Frameworks, where the executable only
+# looks when told to. Without this the app stops at launch.
+BUILD_FLAGS+=(-Xlinker -rpath -Xlinker @executable_path/../Frameworks)
+
 echo "Building ReticleApp ($CONFIG)…"
 swift build -c "$CONFIG" --product ReticleApp ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"}
 
@@ -75,6 +79,14 @@ if [ -d "$BIN_PATH/Sparkle.framework" ]; then
   mkdir -p "$APP/Contents/Frameworks"
   cp -R "$BIN_PATH/Sparkle.framework" "$APP/Contents/Frameworks/"
 fi
+
+# Every library the executable names by @rpath has to be in the bundle.
+otool -l "$APP/Contents/MacOS/Reticle" | grep -q "@executable_path/../Frameworks" \
+  || { echo "error: Reticle would not find its frameworks" >&2; exit 1; }
+otool -L "$APP/Contents/MacOS/Reticle" | awk '$1 ~ /^@rpath\// && $1 !~ /libswift/ { sub("@rpath/", "", $1); print $1 }' |
+  while read -r library; do
+    [ -e "$APP/Contents/Frameworks/$library" ] || { echo "error: $library is missing from the bundle" >&2; exit 1; }
+  done
 
 # ── 4. App Intents metadata ──────────────────────────────────────────────────
 if [ ! -x "$PROCESSOR" ]; then
