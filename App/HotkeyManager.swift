@@ -102,10 +102,10 @@ final class HotkeyManager {
     /// ⌘⇧V, fixed.  Only taken while clipboard history is on: other apps use it
     /// for "paste and match style", which a registered hotkey blocks everywhere.
     private func registerClipboardHotKey() {
-        guard Defaults[.clipboardHistoryEnabled] else {
-            clipboardHotKey = nil
-            return
-        }
+        // Let go of the old one first. Registering the same keys twice fails, and
+        // releasing the old one afterwards would leave none.
+        clipboardHotKey = nil
+        guard Defaults[.clipboardHistoryEnabled] else { return }
         // 768 = Carbon cmdKey|shiftKey
         clipboardHotKey = makeHotKey(keyCode: 9, modifiers: 768) { [weak self] in
             self?.onClipboardHistory?()
