@@ -130,6 +130,17 @@ public enum UploadError: Error {
     case unsupportedPayload(String)
 }
 
+extension UploadError {
+    /// Wraps a transport failure, keeping a cancellation recognisable as one.
+    /// `URLSession` reports it as `URLError.cancelled`, not `CancellationError`.
+    static func from(_ error: Error) -> Error {
+        if error is CancellationError || (error as? URLError)?.code == .cancelled {
+            return CancellationError()
+        }
+        return UploadError.networkError(underlying: error)
+    }
+}
+
 extension UploadError: LocalizedError {
     public var errorDescription: String? {
         switch self {

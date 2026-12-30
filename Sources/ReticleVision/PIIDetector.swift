@@ -195,18 +195,12 @@ public struct PIIDetector {
     // MARK: - Vision OCR
 
     private func runOCR(on image: CGImage) async throws -> [VNRecognizedTextObservation] {
-        try await withCheckedThrowingContinuation { continuation in
-            let request = VNRecognizeTextRequest { req, error in
-                if let error { continuation.resume(throwing: error); return }
-                let results = req.results as? [VNRecognizedTextObservation] ?? []
-                continuation.resume(returning: results)
-            }
+        try await VisionRunner.run {
+            let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = false  // raw text = better for API keys / hex strings
-
-            let handler = VNImageRequestHandler(cgImage: image, options: [:])
-            do { try handler.perform([request]) }
-            catch { continuation.resume(throwing: error) }
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+            return request.results ?? []
         }
     }
 }

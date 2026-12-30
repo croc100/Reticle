@@ -16,23 +16,18 @@ public struct OCRProcessor {
     }
 
     public func recognizeText(in image: CGImage) async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
-            let request = VNRecognizeTextRequest { req, error in
-                if let error { continuation.resume(throwing: error); return }
-                let text = (req.results as? [VNRecognizedTextObservation] ?? [])
-                    .compactMap { $0.topCandidates(1).first?.string }
-                    .joined(separator: "\n")
-                continuation.resume(returning: text)
-            }
+        let languages = languages
+        return try await VisionRunner.run {
+            let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = true
             if !languages.isEmpty {
                 request.recognitionLanguages = languages
             }
-
-            let handler = VNImageRequestHandler(cgImage: image, options: [:])
-            do { try handler.perform([request]) }
-            catch { continuation.resume(throwing: error) }
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+            return (request.results ?? [])
+                .compactMap { $0.topCandidates(1).first?.string }
+                .joined(separator: "\n")
         }
     }
 }
