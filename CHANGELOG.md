@@ -38,6 +38,8 @@ On `main` since 0.5.0, not yet tagged.
   **system or the microphone** (macOS 15)
   and upload when finished. Recordings appear in the capture history
 
+- **Window and scroll captures no longer time out** on a window where nothing moves (macOS 14
+  and later)
 - A dashed border shows the area being recorded; it is not in the recording
 - Quitting while recording keeps the recording. It used to leave a file that did not play
 - **Scroll capture reaches the end of long pages.** It gave up after 60 small steps; it now

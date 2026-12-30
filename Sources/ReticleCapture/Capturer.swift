@@ -67,8 +67,25 @@ public actor Capturer {
         config.width = Int(window.frame.width * scale)
         config.height = Int(window.frame.height * scale)
 
-        let image = try await singleFrameCapture(filter: filter, config: config)
+        let image = try await windowImage(filter: filter, config: config)
         return Screenshot(image: image, sourceRect: frame, scaleFactor: scale)
+    }
+
+    /// One picture of a window.
+    ///
+    /// A stream of a window that stands still may never deliver a complete frame,
+    /// and the capture then times out. The screenshot API has no such wait.
+    private func windowImage(filter: SCContentFilter, config: SCStreamConfiguration) async throws -> CGImage {
+        guard #available(macOS 14, *) else {
+            return try await singleFrameCapture(filter: filter, config: config)
+        }
+        // The size asked for is that of the window alone.
+        config.ignoreShadowsSingleWindow = true
+        let request = UncheckedBox(value: (filter: filter, config: config))
+        return try await withTimeout(seconds: 5) {
+            try await SCScreenshotManager.captureImage(
+                contentFilter: request.value.filter, configuration: request.value.config)
+        }
     }
 
     // MARK: - Full screen
