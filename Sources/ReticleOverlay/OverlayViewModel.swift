@@ -166,14 +166,14 @@ final class OverlayViewModel: ObservableObject {
             if let blur = ann as? BlurAnnotation {
                 if let blurredCG = applyBlur(baseCGImage: baseCGImage,
                                              absolutePixelRect: relPixelRect.offsetBy(dx: pixelOrigin.x, dy: pixelOrigin.y),
-                                             radius: Float(blur.radius * scaleFactor / 4)) {
+                                             radius: Float(blur.pixelRadius(scale: scaleFactor))) {
                     ctx.draw(blurredCG, in: relPixelRect)
                 }
 
             } else if let pix = ann as? PixelateAnnotation {
                 if let pixelatedCG = applyPixelate(baseCGImage: baseCGImage,
                                                    absolutePixelRect: relPixelRect.offsetBy(dx: pixelOrigin.x, dy: pixelOrigin.y),
-                                                   scale: Float(pix.pixelSize * scaleFactor / 4)) {
+                                                   scale: Float(pix.blockPixels(scale: scaleFactor))) {
                     ctx.draw(pixelatedCG, in: relPixelRect)
                 }
 
@@ -274,7 +274,9 @@ final class OverlayViewModel: ObservableObject {
         let expanded = absolutePixelRect.insetBy(dx: -expand, dy: -expand).intersection(imgBounds)
         guard !expanded.isEmpty, let cropped = baseCGImage.cropping(toBottomLeft: expanded) else { return nil }
 
-        let ci = CIImage(cgImage: cropped)
+        // Repeating the edge keeps the result solid. Left alone it fades out at the edge
+        // of the crop, and what it should hide shows through.
+        let ci = CIImage(cgImage: cropped).clampedToExtent()
         guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
         filter.setValue(ci, forKey: kCIInputImageKey)
         filter.setValue(max(radius, 1), forKey: kCIInputRadiusKey)

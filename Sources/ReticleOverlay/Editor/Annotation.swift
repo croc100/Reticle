@@ -559,6 +559,8 @@ final class BlackoutAnnotation: Annotation, RectResizable {
 final class BlurAnnotation: Annotation, RectResizable {
     var rect: NSRect
     var radius: CGFloat
+    /// Used on screen and in the file alike: what looks hidden has to be hidden.
+    func pixelRadius(scale: CGFloat) -> CGFloat { max(radius * scale / 2, 1) }
     override var isRotatable: Bool { false }
     override var boundingRect: NSRect? { rect }
 
@@ -581,6 +583,8 @@ final class BlurAnnotation: Annotation, RectResizable {
 final class PixelateAnnotation: Annotation, RectResizable {
     var rect: NSRect
     var pixelSize: CGFloat
+    /// Side of a block, used on screen and in the file alike.
+    func blockPixels(scale: CGFloat) -> CGFloat { max(pixelSize * scale, 2) }
     override var isRotatable: Bool { false }
     override var boundingRect: NSRect? { rect }
 

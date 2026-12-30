@@ -353,17 +353,19 @@ final class OverlayView: NSView {
         }
 
         // Expand source crop by radius so CIGaussianBlur has real neighbours at all edges.
-        let r = ann.radius * scaleFactor
+        let r = ann.pixelRadius(scale: scaleFactor)
         let pr  = pixelRect(ann.rect)
         let imgBounds = CGRect(x: 0, y: 0, width: CGFloat(baseCGImage.width),
                                height: CGFloat(baseCGImage.height))
         let expanded  = pr.insetBy(dx: -r, dy: -r).intersection(imgBounds)
         guard !expanded.isEmpty, let cropped = baseCGImage.cropping(toBottomLeft: expanded) else { return }
 
-        let ci = CIImage(cgImage: cropped)
+        // Repeating the edge keeps the result solid. Left alone it fades out at the edge
+        // of the crop, and what it should hide shows through.
+        let ci = CIImage(cgImage: cropped).clampedToExtent()
         guard let f = CIFilter(name: "CIGaussianBlur") else { return }
         f.setValue(ci, forKey: kCIInputImageKey)
-        f.setValue(max(ann.radius, 1.0), forKey: kCIInputRadiusKey)
+        f.setValue(r, forKey: kCIInputRadiusKey)
         guard let out = f.outputImage else { return }
 
         // The region we actually want is pr relative to expanded's origin.
@@ -395,7 +397,7 @@ final class OverlayView: NSView {
         let ci = CIImage(cgImage: cropped)
         guard let f = CIFilter(name: "CIPixellate") else { return }
         f.setValue(ci, forKey: kCIInputImageKey)
-        f.setValue(max(ann.pixelSize * scaleFactor / 2, 2.0), forKey: kCIInputScaleKey)
+        f.setValue(ann.blockPixels(scale: scaleFactor), forKey: kCIInputScaleKey)
         guard let out = f.outputImage else { return }
         let sz = CGSize(width: pr.width, height: pr.height)
         guard let cg = OverlayViewModel.ciContext.createCGImage(

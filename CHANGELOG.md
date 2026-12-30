@@ -44,6 +44,9 @@ On `main` since 0.5.0, not yet tagged.
   the capture instead of behind it
 - Editing a small image no longer cuts off the toolbar, which sits above the window
 - Handles of a rotated annotation follow the drawing instead of its mirror image
+- **Blur and pixelate are as strong in the saved file as on screen.** They were weaker
+  there, and a blur touching the edge of an image let text show through; blurred static
+  masks had the second problem too
 - Text still being typed is kept when you press Done
 
 ### Packaging

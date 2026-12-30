@@ -123,6 +123,29 @@ final class FinalRenderTests: XCTestCase {
         XCTAssertGreaterThan(pixel.redComponent, pixel.greenComponent)
     }
 
+    /// Stripes under a blur that reaches the edge of the image must be gone there
+    /// too; a blur that fades out at the edge lets text be read through it.
+    func testBlurHidesUpToTheEdge() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+        context.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)
+        for x in stride(from: 0, to: 100, by: 10) { context.fill(CGRect(x: x, y: 0, width: 5, height: 100)) }
+        let model = OverlayViewModel()
+        model.annotations = [BlurAnnotation(rect: NSRect(x: 0, y: 40, width: 100, height: 60), radius: 20)]
+        let result = try XCTUnwrap(model.renderFinalImage(
+            baseCGImage: try XCTUnwrap(context.makeImage()),
+            selectionRect: NSRect(x: 0, y: 0, width: 100, height: 100), scaleFactor: 1))
+        for y in [42, 70, 98] {
+            let dark = try color(result, x: 52, y: y).redComponent
+            let light = try color(result, x: 57, y: y).redComponent
+            XCTAssertEqual(dark, light, accuracy: 0.04, "stripes show at row \(y)")
+        }
+    }
+
     /// Turned a quarter, a wide bar stands upright; the file has to agree.
     func testRotatedBlackoutCoversWhatTheScreenShowed() throws {
         let model = OverlayViewModel()
