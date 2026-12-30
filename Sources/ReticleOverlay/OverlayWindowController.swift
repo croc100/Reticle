@@ -154,6 +154,7 @@ public final class OverlayWindowController {
         viewModel = OverlayViewModel()
         finishIntent = .pipeline
         viewModel.windowPickerMode = windowPickerMode
+        let pickable = PickableWindows.among(scWindows)
         viewModel.onDone   = { [weak self] in self?.handleDone() }
         viewModel.onCancel = { [weak self] in self?.finish(with: .cancelled) }
 
@@ -164,7 +165,7 @@ public final class OverlayWindowController {
             let scale = NSScreen.screens.first(where: { $0.frame == frame })?.backingScaleFactor ?? 2.0
             let window = OverlayNSWindow(frame: frame)
             let view = OverlayView(backgroundImage: image, scaleFactor: scale)
-            view.scWindows = scWindows
+            view.scWindows = pickable
             view.delegate = self
             view.viewModel = viewModel
             view.frame = window.contentView!.bounds

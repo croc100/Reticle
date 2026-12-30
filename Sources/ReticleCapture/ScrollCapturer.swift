@@ -59,6 +59,9 @@ public final class ScrollCapturer {
     /// as not scrolling.  A third, so two thirds always remain to match on.
     private static let stickyLimitDivisor = 3
 
+    /// Rows at the bottom of a window that its rounded corners can reach, in pixels.
+    private static let cornerRows = 60
+
     // MARK: - Private state
 
     private let capturer = Capturer()
@@ -87,7 +90,11 @@ public final class ScrollCapturer {
 
         // Optional: scroll all the way to the top before starting.
         if scrollToTop {
-            postScroll(lines: 10_000)                    // very large positive = scroll up
+            // In many steps: one enormous step is ignored.
+            for _ in 0..<80 {
+                postScroll(pixels: 1_000)
+                try await Task.sleep(nanoseconds: 4_000_000)
+            }
             try await Task.sleep(nanoseconds: 500_000_000)
         }
 
@@ -129,16 +136,13 @@ public final class ScrollCapturer {
 
     // MARK: - CGEvent scroll
 
-    private func postScroll(lines: Int32) { postScroll(lines, units: .line) }
-    private func postScroll(pixels: Int32) { postScroll(pixels, units: .pixel) }
-
-    private func postScroll(_ amount: Int32, units: CGScrollEventUnit) {
+    private func postScroll(pixels: Int32) {
         let src = CGEventSource(stateID: .hidSystemState)
         let evt = CGEvent(
             scrollWheelEvent2Source: src,
-            units: units,
+            units: .pixel,
             wheelCount: 1,
-            wheel1: amount,
+            wheel1: pixels,
             wheel2: 0,
             wheel3: 0
         )
@@ -404,7 +408,11 @@ public final class ScrollCapturer {
             throw ScrollCaptureError.noFrames
         }
 
-        let stickyBottom = alignments.map(\.stickyBottom).max() ?? 0
+        // The rounded corners at the bottom of a window belong in the picture once,
+        // not at the end of every strip. Never more than the frames share.
+        let shared = alignments.map { $0.stickyBottom + $0.overlap }.min() ?? 0
+        let corners = min(Self.cornerRows, shared)
+        let stickyBottom = max(corners, alignments.map(\.stickyBottom).max() ?? 0)
 
         struct Strip { let image: CGImage; let height: Int }
         var strips: [Strip] = []

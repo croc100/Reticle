@@ -1536,7 +1536,7 @@ final class OverlayView: NSView {
         let sp = w.convertToScreen(NSRect(origin: mousePos.unflipped(in: bounds), size: .zero)).origin
         // `sp` is AppKit space and SCWindow.frame is Quartz space; compare like with like.
         // Comparing them directly picked the window mirrored across the screen's middle.
-        // SCK returns windows front-to-back — first match is topmost.
+        // Topmost first, so the first match is the one that can be seen.
         let hit = scWindows.lazy
             .map(\.appKitFrame)
             .first { $0.contains(sp) && $0.width > 10 && $0.height > 10 }
