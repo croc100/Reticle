@@ -41,6 +41,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard ScreenRecorderController.shared.isRecording else { return .terminateNow }
+        Task {
+            await ScreenRecorderController.shared.finishBeforeQuitting()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         CaptureHistoryManager.shared.flush()
     }
