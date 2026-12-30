@@ -131,6 +131,7 @@ struct MenuBarMenuView: View {
         Menu("Tools") {
             Button("Combine Images…")   { ToolWindow.combine.show() }
             Button("Split Image…")      { ToolWindow.split.show() }
+            Button("Cut Out…")          { ToolWindow.cut.show() }
             Button("Beautify Image…")   { ToolWindow.beautify.show() }
             Divider()
             Button("Convert Video…")    { ToolWindow.convert.show() }

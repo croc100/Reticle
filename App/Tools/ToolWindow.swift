@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 enum ToolWindow: String {
     case combine = "Combine Images"
     case split = "Split Image"
+    case cut = "Cut Out"
     case beautify = "Beautify Image"
     case checksum = "File Checksum"
     case convert = "Convert Video"
@@ -48,6 +49,7 @@ enum ToolWindow: String {
         switch self {
         case .combine: CombineToolView()
         case .split: SplitToolView()
+        case .cut: CutToolView()
         case .beautify: BeautifyToolView()
         case .checksum: ChecksumToolView()
         case .convert: ConvertToolView()

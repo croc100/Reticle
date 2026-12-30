@@ -75,6 +75,30 @@ final class ImageToolsTests: XCTestCase {
         XCTAssertThrowsError(try ImageSplitter.split(image, columns: 4, rows: 1))
     }
 
+    // MARK: - Cut out
+
+    func testCutRemovesTheStripAndJoinsTheRest() throws {
+        let image = try ImageCombiner.combine(
+            [solid(red, 8, 10), solid(green, 8, 6), solid(blue, 8, 10)], axis: .vertical)
+        let result = try ImageCutter.cut(image, axis: .vertical, range: 10..<16)
+        XCTAssertEqual([result.width, result.height], [8, 20])
+        XCTAssertEqual(try pixel(result, 4, 9), red)
+        XCTAssertEqual(try pixel(result, 4, 10), blue)
+    }
+
+    func testCutAtTheEdgeAndColumns() throws {
+        let image = try ImageCombiner.combine([solid(red, 5, 4), solid(blue, 7, 4)], axis: .horizontal)
+        let result = try ImageCutter.cut(image, axis: .horizontal, range: -3..<5)
+        XCTAssertEqual([result.width, result.height], [7, 4])
+        XCTAssertEqual(try pixel(result, 0, 0), blue)
+    }
+
+    func testCutRefusesNothingAndEverything() throws {
+        let image = try solid(red, 5, 5)
+        XCTAssertThrowsError(try ImageCutter.cut(image, axis: .vertical, range: 2..<2))
+        XCTAssertThrowsError(try ImageCutter.cut(image, axis: .vertical, range: 0..<5))
+    }
+
     // MARK: - Beautify
 
     func testBeautifyPadsRoundsAndFills() throws {

@@ -40,7 +40,7 @@ On `main` since 0.5.0, not yet tagged.
 ### Tools
 - **Watched folders** — new files in a folder are uploaded once they are completely
   written, set up in Settings → General
-- **Combine Images** and **Split Image**
+- **Combine Images**, **Split Image**, and **Cut Out** to take rows or columns out
 - **Beautify Image** — padding, round corners, shadow and a backdrop, also as an
   after-capture step
 - **Convert Video** to H.264, HEVC or GIF, and **Video Thumbnails** as one sheet
