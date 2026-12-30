@@ -23,6 +23,7 @@ public final class OverlayWindowController {
     private var continuation: CheckedContinuation<OverlayResult, Never>?
     private var viewModel = OverlayViewModel()
     private var helpObserver: AnyCancellable?
+    private var toolObserver: AnyCancellable?
 
     /// What the user asked for when they finished — Done runs the pipeline,
     /// ⌘C and ⌘S short-circuit it.  Read it after ``show(backgrounds:)`` returns.
@@ -196,6 +197,10 @@ public final class OverlayWindowController {
         toolbarHostingView = hosting
 
         addShortcutHelp(to: window)
+        // `@Published` reports before the change, so wait for the view to follow.
+        toolObserver = viewModel.$activeTool.dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.fitToolbar() }
 
         // Dock-like spring slide-in (overshoot cubic bezier)
         NSAnimationContext.runAnimationGroup { ctx in
@@ -204,6 +209,17 @@ public final class OverlayWindowController {
             ctx.allowsImplicitAnimation = true
             hosting.animator().frame.origin.y = finalY
         }
+    }
+
+    /// Keeps the toolbar's top edge and middle in place when its options change.
+    private func fitToolbar() {
+        guard let toolbar = toolbarHostingView else { return }
+        toolbar.layoutSubtreeIfNeeded()
+        let size = toolbar.fittingSize
+        guard size.width > 10, size.height > 10, size != toolbar.frame.size else { return }
+        toolbar.frame = NSRect(
+            x: (toolbar.frame.midX - size.width / 2).rounded(), y: toolbar.frame.maxY - size.height,
+            width: size.width, height: size.height)
     }
 
     /// The cheat sheet lives in its own hosting view so toggling it never
@@ -271,6 +287,7 @@ public final class OverlayWindowController {
         overlayViews.forEach { $0.stopAnimations() }
         overlayViews.removeAll()
         toolbarHostingView = nil
+        toolObserver = nil
         NSCursor.arrow.set()
         continuation?.resume(returning: result)
         continuation = nil

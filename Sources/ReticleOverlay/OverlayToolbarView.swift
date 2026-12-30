@@ -43,6 +43,27 @@ struct OverlayToolbarView: View {
     ]
 
     var body: some View {
+        VStack(spacing: 6) {
+            tools
+                .frame(height: 44)
+                .modifier(ToolbarBackground())
+            // On a row of its own: next to the tools it would not fit on a laptop.
+            if Self.hasOptions(vm.activeTool) {
+                toolOptions()
+                    .padding(.horizontal, 8)
+                    .frame(height: 36)
+                    .modifier(ToolbarBackground())
+            }
+        }
+        .fixedSize()
+        .padding(14)
+    }
+
+    static func hasOptions(_ tool: AnnotationTool) -> Bool {
+        ![.region, .freehand, .select, .blackout, .crop, .eraser, .image].contains(tool)
+    }
+
+    private var tools: some View {
         HStack(spacing: 0) {
             toolGroup(regionGroup)
             divider()
@@ -54,8 +75,6 @@ struct OverlayToolbarView: View {
             divider()
             toolGroup(effectGroup)
             divider()
-
-            toolOptions()
 
             UndoButton(vm: vm)
             RedoButton(vm: vm)
@@ -84,11 +103,6 @@ struct OverlayToolbarView: View {
             .padding(.trailing, 8)
             .keyboardShortcut(.return, modifiers: .command)
         }
-        .frame(height: 44)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.1), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
-        .padding(14)
     }
 
     // MARK: Helpers
@@ -449,5 +463,14 @@ struct ColorWellRepresentable: NSViewRepresentable {
         var parent: ColorWellRepresentable
         init(_ p: ColorWellRepresentable) { parent = p }
         @objc func changed(_ s: NSColorWell) { parent.color = s.color }
+    }
+}
+
+private struct ToolbarBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.1), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
     }
 }
