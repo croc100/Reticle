@@ -3,6 +3,7 @@ import Combine
 import SwiftUI
 import CoreGraphics
 import ScreenCaptureKit
+import ReticleCapture
 import ReticleCore
 
 // MARK: - Result type
