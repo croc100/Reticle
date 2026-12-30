@@ -652,7 +652,10 @@ final class CaptureCoordinator: ObservableObject {
 
             // Pin to screen (lives outside the pipeline, so it is handed the result)
             if optSet.contains(.pinToScreen) {
-                PinToScreenPanel.pin(image: finalImage, scaleFactor: scaleFactor)
+                // On top of what was captured, unless the image was resized or edited.
+                let isUnchanged = finalImage.width == image.width && finalImage.height == image.height
+                let origin = isUnchanged && !isEdit ? sourceRect.origin : nil
+                PinToScreenPanel.pin(image: finalImage, scaleFactor: scaleFactor, at: origin)
             }
 
             // Uploads — one service, one completion path, for every destination.

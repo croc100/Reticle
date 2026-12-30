@@ -31,6 +31,8 @@ On `main` since 0.5.0, not yet tagged.
   text capture and the color picker; Settings warns when one is used twice
 - Workflows can also capture the active window, all screens, the last region or a
   scrolling window
+- **Pinned images** have no frame, appear where they were captured, zoom with the
+  scroll wheel, fade with ⌥-scroll and close with a double-click or Esc
 - **Capture Text** — pick a region and its text is copied
 - Recording options in Settings → Output: **GIF**, frames per second, **system sound**
   and upload when finished. Recordings appear in the capture history
