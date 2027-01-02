@@ -47,7 +47,8 @@ before publishing. Users of 0.5.0 cannot update from inside the app, because it 
 - [ ] **PII redaction on real text**
 - [ ] **Uploads** to one real service, and to one S3-compatible service that is not Amazon
 - [ ] **Watched folder**: a large file copied in is uploaded once, after it is complete
-- [ ] **Update from inside the app**, from this release to the next
+- [ ] **Update from inside the app**, from this release to the next, and from that one to the one
+  after: the second update must keep Screen Recording without asking
 - [ ] macOS 13 and 14: Settings… opens and comes to the front
 
 ### PR #1 — static masks
