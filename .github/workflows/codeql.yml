@@ -12,9 +12,47 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A Swift analysis holds a Mac runner for about 20 minutes, and releases wait for
+  # the same runners. A new push to a pull request replaces the analysis under way;
+  # on main the one under way finishes and only the newest waits behind it.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Decides whether a pull request can affect the Swift analysis at all.
+  changes:
+    name: Check what changed
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      include: ${{ steps.pick.outputs.include }}
+    steps:
+      - name: Pick the languages to analyze
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # Swift needs a real build, so it runs where the rest of CI runs.
+          SWIFT='{"language":"swift","build-mode":"autobuild","runner":"macos-latest"}'
+          # The Astro site under site/ — source scan, no build needed.
+          SITE='{"language":"javascript-typescript","build-mode":"none","runner":"ubuntu-latest"}'
+          INCLUDE="[$SWIFT,$SITE]"
+          # Swift is skipped only when every file is known not to matter to it. If the
+          # list cannot be read, everything is analyzed. A renamed file counts under both names.
+          if [ -n "$PR" ] && FILES=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)') && [ -n "$FILES" ]; then
+            if ! grep -qvE '^(docs|site|homebrew-tap)/|^[^/]+\.md$' <<< "$FILES"; then
+              INCLUDE="[$SITE]"
+            fi
+          fi
+          echo "include=$INCLUDE" | tee -a "$GITHUB_OUTPUT"
+
   analyze:
     name: Analyze (${{ matrix.language }})
+    needs: changes
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
 
@@ -26,15 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Swift needs a real build, so it runs where the rest of CI runs.
-          - language: swift
-            build-mode: autobuild
-            runner: macos-latest
-          # The Astro site under site/ — source scan, no build needed.
-          - language: javascript-typescript
-            build-mode: none
-            runner: ubuntu-latest
+        include: ${{ fromJSON(needs.changes.outputs.include) }}
 
     steps:
       - name: Checkout
