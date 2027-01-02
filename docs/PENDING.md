@@ -1,13 +1,12 @@
 # Pending work
 
-Refreshed 2026-12-30, after #38 and the tools, hotkeys and recording work in #39. **When PR #1 is
-rebased, drop its copy of this file and keep this one.**
+Refreshed 2027-01-02, after the 0.6.1 changes and a run of virtual tests on a GitHub Mac.
 
 **Read this first:** the working machine is Windows with no Swift toolchain, so GitHub Actions is
 the only compiler. It can also run the app: the `Smoke test` workflow, started by hand, builds Reticle.app on a
 GitHub Mac, grants it screen recording, drives it with real mouse and key events, and keeps the
-screenshots as an artifact. That Mac has one 1× display and no sound input, so Retina, several
-displays and recordings with sound still need a real one.
+screenshots as an artifact. That Mac has one 1× display and no sound input. The virtual tests added
+a virtual 2× display and a virtual sound device; what they could not reach still needs a real Mac.
 
 ---
 
@@ -32,38 +31,37 @@ before publishing. Users of 0.5.0 cannot update from inside the app, because it 
 - [x] ⌘⇧V opens the clipboard history
 - [x] Static masks (PR #1) cover the right place in a region and in a full-screen capture
 
+### Seen working in the virtual tests
+
+[Run 53252335361](https://github.com/croc100/Reticle/actions/runs/53252335361), on a debug build of
+0.6.1 driven through a test hook that calls the app's own capture code. The run is marked failed
+because of its "header once" check, which sampled a column that crosses the white header text. The
+height of the two full captures, 6078 px, is exactly the title bar, one header and 150 rows.
+
+- [x] Scroll capture: a long page with a sticky header to its end, Esc part way, a covered window
+- [x] Recording the screen with system sound and with the microphone, and a region with system sound
+- [x] Uploads to MinIO (S3-compatible), SFTP and custom HTTP: each file matches the saved one
+- [x] Static masks with a 2× display left of and above a 1× main one: each display, All Screens, and
+  a region on the 2× display
+
 ### Still needs a real Mac
 
-- [ ] **Retina and two displays**: region capture, Capture Current Screen, Active Window and All
-  Screens, with a display left of or above the main one
-- [ ] **Recording** with system sound and with the microphone
+- [ ] **Retina and two displays**: selecting a region by hand and Active Window, with a display left
+  of or above the main one
+- [ ] **Recording** with a real microphone
 - [ ] **Region recording border**: visible around the area and absent from the file
 - [ ] **Quit while recording**: the file plays afterwards
-- [ ] **Scroll capture**: a long page with a sticky header to its end, Esc part way, a covered window
+- [ ] **Scroll capture** of a real page in a browser
 - [ ] **Paste into Slack, Figma, Pages and Preview**
 - [ ] **Clipboard history**: copy back, upload, pin, OCR and save an image entry
 - [ ] **Hotkeys**: record, clear with Delete, cancel with Esc, assign the new actions
 - [ ] **Color picker**: Escape cancels; picking does not click what is underneath
 - [ ] **PII redaction on real text**
-- [ ] **Uploads** to one real service, and to one S3-compatible service that is not Amazon
+- [ ] **Uploads** to one real service over the internet
 - [ ] **Watched folder**: a large file copied in is uploaded once, after it is complete
 - [ ] **Update from inside the app**, from this release to the next, and from that one to the one
   after: the second update must keep Screen Recording without asking
 - [ ] macOS 13 and 14: Settings… opens and comes to the front
-
-### PR #1 — static masks
-
-[PR #1](https://github.com/croc100/Reticle/pull/1) is a deliberate draft. Its filename and
-redaction fixes went to `main` with #32; what is left moves where mask pixels land on screen. On a
-1× display region and full-screen captures are confirmed; what is still owed is below. Until it
-is merged, `main` puts masks in the wrong place in every capture that does not start at the top
-left of the main display.
-
-Checked on a Retina Mac with region, full-screen, All Screens and window captures: solid, blurred and
-pixelated masks sit on the exact pixels. Selecting by hand and negative origins are covered by tests.
-
-- [ ] **A display left of or above the main one**, for real. The arithmetic is tested, the capture
-  is not.
 
 ---
 
