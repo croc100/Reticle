@@ -283,7 +283,8 @@ brew tap croc100/reticle
 brew install --cask reticle
 ```
 
-> **First launch:** Reticle is not yet notarized. Right-click → **Open**, or run:
+> **First launch:** Reticle is not yet notarized, so macOS blocks it once. Run this, or
+> [allow it in System Settings](#first-launch):
 > ```bash
 > xattr -dr com.apple.quarantine /Applications/Reticle.app
 > ```
@@ -292,10 +293,19 @@ brew install --cask reticle
 
 Grab the latest `Reticle-x.x.x.dmg` from [Releases](https://github.com/croc100/Reticle/releases).
 
-> **First launch (not yet notarized):** Right-click → **Open**, or run once:
-> ```bash
-> xattr -dr com.apple.quarantine /Applications/Reticle.app
-> ```
+#### First launch
+
+Reticle is not yet notarized, so macOS blocks it the first time. Either run this once:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Reticle.app
+```
+
+or allow it by hand:
+
+- **macOS 15 and later:** open Reticle, close the warning with **Done**, then go to System Settings →
+  Privacy & Security, scroll down and click **Open Anyway**. Right-click → Open no longer works there.
+- **macOS 13 and 14:** right-click Reticle → **Open** → **Open**.
 
 ### Build from source
 

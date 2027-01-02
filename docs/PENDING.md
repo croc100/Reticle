@@ -32,20 +32,31 @@ before publishing. Users of 0.5.0 cannot update from inside the app, because it 
 - [x] ⌘⇧V opens the clipboard history
 - [x] Static masks (PR #1) cover the right place in a region and in a full-screen capture
 
+Added on 2027-01-02, with the 0.6.1 code and a hook that called the app's own capture, recording and
+upload code. The hotkeys and the window picker were not part of it:
+
+- [x] A virtual 2× display left of, and then above, a 1× main one: region, each display and All
+  Screens, with all four kinds of mask compared pixel by pixel
+- [x] Recording with system sound (screen and region) and with the microphone, through a virtual
+  sound device: the tone that was played is in the file, as long as the picture
+- [x] Scroll capture of 150 rows under a sticky header: every row once and whole, the header once;
+  stopped with Esc part way; and with another window covering the page
+- [x] Uploads to MinIO (S3-compatible), SFTP with a key, and a custom HTTP server on the same Mac:
+  each received the same picture as the saved file
+
 ### Still needs a real Mac
 
-- [ ] **Retina and two displays**: region capture, Capture Current Screen, Active Window and All
-  Screens, with a display left of or above the main one
-- [ ] **Recording** with system sound and with the microphone
+- [ ] **Active Window on a second display**, and two displays connected for real
+- [ ] **Recording** with a real microphone
 - [ ] **Region recording border**: visible around the area and absent from the file
 - [ ] **Quit while recording**: the file plays afterwards
-- [ ] **Scroll capture**: a long page with a sticky header to its end, Esc part way, a covered window
+- [ ] **Scroll capture** of real sites: lazy loading, animation, a header that shrinks
 - [ ] **Paste into Slack, Figma, Pages and Preview**
 - [ ] **Clipboard history**: copy back, upload, pin, OCR and save an image entry
 - [ ] **Hotkeys**: record, clear with Delete, cancel with Esc, assign the new actions
 - [ ] **Color picker**: Escape cancels; picking does not click what is underneath
 - [ ] **PII redaction on real text**
-- [ ] **Uploads** to one real service, and to one S3-compatible service that is not Amazon
+- [ ] **Uploads** to one real service over the internet, such as Imgur or Cloudflare R2
 - [ ] **Watched folder**: a large file copied in is uploaded once, after it is complete
 - [ ] **Update from inside the app**, from this release to the next, and from that one to the one
   after: the second update must keep Screen Recording without asking
@@ -62,8 +73,7 @@ left of the main display.
 Checked on a Retina Mac with region, full-screen, All Screens and window captures: solid, blurred and
 pixelated masks sit on the exact pixels. Selecting by hand and negative origins are covered by tests.
 
-- [ ] **A display left of or above the main one**, for real. The arithmetic is tested, the capture
-  is not.
+- [x] A display left of or above the main one, with a virtual display on a GitHub Mac.
 
 ---
 

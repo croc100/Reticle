@@ -28,9 +28,13 @@ brew install --cask reticle</pre>
           Drag <strong class="text-text-primary">Reticle.app</strong> to <strong class="text-text-primary">/Applications</strong>.
         </p>
         <p class="text-xs text-text-secondary">
-          <strong class="text-yellow-400">First launch only (not yet notarized):</strong> Right-click → <strong class="text-text-primary">Open</strong>, or run once in Terminal:
+          <strong class="text-yellow-400">First launch only (not yet notarized):</strong> macOS blocks Reticle once. Run this in Terminal:
         </p>
         <pre class="text-xs font-mono text-text-secondary bg-black/30 rounded-lg p-3 mt-2">xattr -dr com.apple.quarantine /Applications/Reticle.app</pre>
+        <p class="text-xs text-text-secondary mt-3">
+          Or allow it by hand. <strong class="text-text-primary">macOS 15 and later:</strong> open Reticle, close the warning, then System Settings → Privacy & Security → <strong class="text-text-primary">Open Anyway</strong>.
+          <strong class="text-text-primary">macOS 13 and 14:</strong> right-click Reticle → <strong class="text-text-primary">Open</strong>.
+        </p>
       </div>
     </div>
   </section>
@@ -42,8 +46,6 @@ brew install --cask reticle</pre>
       {[
         ['macOS 13 Ventura or later', 'Works on Ventura, Sonoma, Sequoia and newer.'],
         ['Apple Silicon or Intel Mac', 'Native support for both chip families.'],
-        ['Xcode (free)', 'Used to build and run the app. Available on the Mac App Store.'],
-        ['~500 MB free disk space', 'For Xcode toolchain and build artifacts.'],
       ].map(([label, note]) => (
         <div class="flex gap-3 p-4 bg-surface-raised border border-surface-border rounded-xl">
           <span class="text-accent mt-0.5">✓</span>
@@ -56,102 +58,9 @@ brew install --cask reticle</pre>
     </div>
   </section>
 
-  <!-- Step 1: Xcode -->
-  <section class="mb-12">
-    <h2 class="text-xl font-semibold mb-1">Step 1 — Install Xcode</h2>
-    <p class="text-text-secondary text-sm mb-5">Xcode is Apple's free development tool. You need it to build Reticle (until a DMG is available).</p>
-
-    <div class="space-y-3">
-      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
-        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">1</span>
-        <div class="text-sm text-text-secondary">
-          Open the <strong class="text-text-primary">Mac App Store</strong> on your Mac.
-        </div>
-      </div>
-      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
-        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">2</span>
-        <div class="text-sm text-text-secondary">
-          Search for <strong class="text-text-primary">"Xcode"</strong> and click <strong class="text-text-primary">Get</strong>. It's free and made by Apple.
-        </div>
-      </div>
-      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
-        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">3</span>
-        <div class="text-sm text-text-secondary">
-          Wait for it to download and install (~5 GB). Launch it once when done — it will ask to install additional components. Accept.
-        </div>
-      </div>
-    </div>
-
-    <div class="mt-4 p-4 bg-surface-raised border border-surface-border rounded-xl text-sm text-text-secondary">
-      <strong class="text-text-primary">Already a developer?</strong> Skip Xcode and just run
-      <code class="bg-black/40 px-1.5 py-0.5 rounded-sm font-mono text-xs text-text-primary">swift build -c release</code>
-      from the project folder.
-    </div>
-  </section>
-
-  <!-- Step 2: Download -->
-  <section class="mb-12">
-    <h2 class="text-xl font-semibold mb-1">Step 2 — Download Reticle</h2>
-    <p class="text-text-secondary text-sm mb-5">No GitHub account needed — just download a ZIP file.</p>
-
-    <div class="space-y-3">
-      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
-        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">1</span>
-        <div class="text-sm text-text-secondary">
-          Go to <a href="https://github.com/croc100/Reticle" target="_blank" class="text-accent hover:underline font-medium">github.com/croc100/Reticle</a> in your browser.
-        </div>
-      </div>
-      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
-        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">2</span>
-        <div class="text-sm text-text-secondary">
-          Click the green <strong class="text-text-primary">Code</strong> button near the top of the page, then click <strong class="text-text-primary">Download ZIP</strong>.
-        </div>
-      </div>
-      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
-        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">3</span>
-        <div class="text-sm text-text-secondary">
-          Open your <strong class="text-text-primary">Downloads</strong> folder and double-click the ZIP to unzip it. You'll get a folder called <code class="bg-black/40 px-1 rounded-sm font-mono text-xs text-text-primary">Reticle-main</code>.
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Step 3: Open in Xcode -->
-  <section class="mb-12">
-    <h2 class="text-xl font-semibold mb-1">Step 3 — Open in Xcode & Run</h2>
-    <p class="text-text-secondary text-sm mb-5">Xcode will automatically handle everything once you open the project.</p>
-
-    <div class="space-y-3">
-      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
-        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">1</span>
-        <div class="text-sm text-text-secondary">
-          Inside the <code class="bg-black/40 px-1 rounded-sm font-mono text-xs text-text-primary">Reticle-main</code> folder, find the file named <strong class="text-text-primary">Package.swift</strong> and double-click it. It will open in Xcode.
-        </div>
-      </div>
-      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
-        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">2</span>
-        <div class="text-sm text-text-secondary">
-          In Xcode's toolbar at the top, click the scheme selector (it may say "My Mac" or something similar) and choose <strong class="text-text-primary">ReticleApp</strong>.
-        </div>
-      </div>
-      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
-        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">3</span>
-        <div class="text-sm text-text-secondary">
-          Click the <strong class="text-text-primary">▶ Run</strong> button (or press <kbd class="bg-black/40 border border-surface-border rounded-sm px-1.5 py-0.5 text-xs font-mono">⌘R</kbd>). Xcode will build Reticle and launch it.
-        </div>
-      </div>
-      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
-        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">4</span>
-        <div class="text-sm text-text-secondary">
-          First build takes 1–3 minutes. After that, you'll see a small <strong class="text-text-primary">Reticle icon in your menu bar</strong> (top-right of your screen).
-        </div>
-      </div>
-    </div>
-  </section>
-
   <!-- Step 4: Permissions -->
   <section class="mb-12">
-    <h2 class="text-xl font-semibold mb-1">Step 4 — Grant Permissions</h2>
+    <h2 class="text-xl font-semibold mb-1">Step 1 — Grant Permissions</h2>
     <p class="text-text-secondary text-sm mb-5">macOS requires explicit permission for apps to record your screen. Reticle will prompt you automatically.</p>
 
     <div class="space-y-3">
@@ -189,7 +98,7 @@ brew install --cask reticle</pre>
 
   <!-- First capture -->
   <section class="mb-12">
-    <h2 class="text-xl font-semibold mb-1">Step 5 — Take Your First Screenshot</h2>
+    <h2 class="text-xl font-semibold mb-1">Step 2 — Take Your First Screenshot</h2>
     <p class="text-text-secondary text-sm mb-5">You're ready. Here's the basic flow.</p>
 
     <div class="space-y-3">
@@ -208,6 +117,99 @@ brew install --cask reticle</pre>
           </div>
         </div>
       ))}
+    </div>
+  </section>
+
+  <!-- Step 1: Xcode -->
+  <section class="mb-12">
+    <h2 class="text-xl font-semibold mb-1">Build from source — 1. Install Xcode</h2>
+    <p class="text-text-secondary text-sm mb-5">Xcode is Apple's free development tool. You only need this to build Reticle yourself. To just use it, download the DMG above.</p>
+
+    <div class="space-y-3">
+      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
+        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">1</span>
+        <div class="text-sm text-text-secondary">
+          Open the <strong class="text-text-primary">Mac App Store</strong> on your Mac.
+        </div>
+      </div>
+      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
+        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">2</span>
+        <div class="text-sm text-text-secondary">
+          Search for <strong class="text-text-primary">"Xcode"</strong> and click <strong class="text-text-primary">Get</strong>. It's free and made by Apple.
+        </div>
+      </div>
+      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
+        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">3</span>
+        <div class="text-sm text-text-secondary">
+          Wait for it to download and install (~5 GB). Launch it once when done — it will ask to install additional components. Accept.
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-4 p-4 bg-surface-raised border border-surface-border rounded-xl text-sm text-text-secondary">
+      <strong class="text-text-primary">Already a developer?</strong> Skip Xcode and just run
+      <code class="bg-black/40 px-1.5 py-0.5 rounded-sm font-mono text-xs text-text-primary">swift build -c release</code>
+      from the project folder.
+    </div>
+  </section>
+
+  <!-- Step 2: Download -->
+  <section class="mb-12">
+    <h2 class="text-xl font-semibold mb-1">Build from source — 2. Download the code</h2>
+    <p class="text-text-secondary text-sm mb-5">No GitHub account needed — just download a ZIP file.</p>
+
+    <div class="space-y-3">
+      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
+        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">1</span>
+        <div class="text-sm text-text-secondary">
+          Go to <a href="https://github.com/croc100/Reticle" target="_blank" class="text-accent hover:underline font-medium">github.com/croc100/Reticle</a> in your browser.
+        </div>
+      </div>
+      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
+        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">2</span>
+        <div class="text-sm text-text-secondary">
+          Click the green <strong class="text-text-primary">Code</strong> button near the top of the page, then click <strong class="text-text-primary">Download ZIP</strong>.
+        </div>
+      </div>
+      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
+        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">3</span>
+        <div class="text-sm text-text-secondary">
+          Open your <strong class="text-text-primary">Downloads</strong> folder and double-click the ZIP to unzip it. You'll get a folder called <code class="bg-black/40 px-1 rounded-sm font-mono text-xs text-text-primary">Reticle-main</code>.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Step 3: Open in Xcode -->
+  <section class="mb-12">
+    <h2 class="text-xl font-semibold mb-1">Build from source — 3. Open in Xcode & Run</h2>
+    <p class="text-text-secondary text-sm mb-5">Xcode will automatically handle everything once you open the project.</p>
+
+    <div class="space-y-3">
+      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
+        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">1</span>
+        <div class="text-sm text-text-secondary">
+          Inside the <code class="bg-black/40 px-1 rounded-sm font-mono text-xs text-text-primary">Reticle-main</code> folder, find the file named <strong class="text-text-primary">Package.swift</strong> and double-click it. It will open in Xcode.
+        </div>
+      </div>
+      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
+        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">2</span>
+        <div class="text-sm text-text-secondary">
+          In Xcode's toolbar at the top, click the scheme selector (it may say "My Mac" or something similar) and choose <strong class="text-text-primary">ReticleApp</strong>.
+        </div>
+      </div>
+      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
+        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">3</span>
+        <div class="text-sm text-text-secondary">
+          Click the <strong class="text-text-primary">▶ Run</strong> button (or press <kbd class="bg-black/40 border border-surface-border rounded-sm px-1.5 py-0.5 text-xs font-mono">⌘R</kbd>). Xcode will build Reticle and launch it.
+        </div>
+      </div>
+      <div class="flex gap-4 p-4 bg-surface-raised border border-surface-border rounded-xl">
+        <span class="text-lg font-bold text-accent shrink-0 w-6 text-center">4</span>
+        <div class="text-sm text-text-secondary">
+          First build takes 1–3 minutes. After that, you'll see a small <strong class="text-text-primary">Reticle icon in your menu bar</strong> (top-right of your screen).
+        </div>
+      </div>
     </div>
   </section>
 
