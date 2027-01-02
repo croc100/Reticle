@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import CoreImage
 import ReticleCapture
 import ReticleCore
@@ -16,10 +17,18 @@ protocol OverlayViewDelegate: AnyObject {
 
 // MARK: - OverlayView
 
-final class OverlayView: NSView {
+/// Not final, so a test can record which areas are asked to redraw.
+class OverlayView: NSView {
 
     weak var delegate: OverlayViewDelegate?
-    var viewModel: OverlayViewModel?
+    var viewModel: OverlayViewModel? {
+        didSet {
+            // Mouse moves only redraw what follows the cursor, so a change made in
+            // the toolbar has to ask for its own redraw.
+            modelObserver = viewModel?.objectWillChange.sink { [weak self] _ in self?.needsDisplay = true }
+        }
+    }
+    private var modelObserver: AnyCancellable?
     var scWindows: [SCWindow] = []
 
     private var baseCGImage: CGImage
@@ -143,10 +152,9 @@ final class OverlayView: NSView {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.antsPhase = (self.antsPhase + 1).truncatingRemainder(dividingBy: 8)
-                // Only repaint when there is a border on screen to animate.
-                if self.liveSelectionRect != nil || self.hoveredWindowRect != nil
-                    || self.viewModel?.selectionRect != nil {
-                    self.needsDisplay = true
+                // Only repaint the border, and only when there is one on screen.
+                if let border = self.borderedRect {
+                    self.redraw(from: border.insetBy(dx: -2, dy: -2), leaving: border.insetBy(dx: 2, dy: 2))
                 }
             }
         }
@@ -158,6 +166,62 @@ final class OverlayView: NSView {
     func stopAnimations() {
         antsTimer?.invalidate()
         antsTimer = nil
+    }
+
+    // MARK: - Partial redraws
+    //
+    // The frozen screen is up to 15 million pixels. Painting all of them for every
+    // mouse move is what made selecting lag on large displays.
+
+    /// The rect drawn with an animated border, if any.
+    private var borderedRect: NSRect? {
+        if let sel = viewModel?.selectionRect ?? liveSelectionRect, sel.width > 2, sel.height > 2 { return sel }
+        guard viewModel?.activeTool == .region else { return nil }
+        return hoveredWindowRect.map(toViewRect)
+    }
+
+    private func redraw(_ area: NSRect) {
+        let visible = area.intersection(bounds)
+        guard !visible.isEmpty else { return }
+        // Whole pixels: the dim is see-through, and an edge drawn twice would show.
+        setNeedsDisplay(backingAlignedRect(visible, options: .alignAllEdgesOutward))
+    }
+
+    /// Redraws `outer` except for `inner`, which has to lie inside it.
+    private func redraw(from outer: NSRect, leaving inner: NSRect) {
+        guard !inner.isEmpty else { redraw(outer); return }
+        redraw(NSRect(x: outer.minX, y: outer.minY, width: outer.width, height: inner.minY - outer.minY))
+        redraw(NSRect(x: outer.minX, y: inner.maxY, width: outer.width, height: outer.maxY - inner.maxY))
+        redraw(NSRect(x: outer.minX, y: inner.minY, width: inner.minX - outer.minX, height: inner.height))
+        redraw(NSRect(x: inner.maxX, y: inner.minY, width: outer.maxX - inner.maxX, height: inner.height))
+    }
+
+    /// Redraws what differs between two states of a selection being dragged.
+    private func redrawSelection(from old: NSRect?, to new: NSRect) {
+        let old = old ?? new
+        // Further than the handles reach from the edge they sit on.
+        let reach: CGFloat = 6
+        redraw(from: old.union(new).insetBy(dx: -reach, dy: -reach),
+               leaving: old.intersection(new).insetBy(dx: reach, dy: reach))
+        if options.showInfo {
+            for rect in [old, new] {
+                redraw(sizeLabel(for: rect, showCoords: true).frame.insetBy(dx: -2, dy: -2))
+            }
+        }
+    }
+
+    /// Everything drawn relative to the cursor.
+    private func cursorAreas() -> [NSRect] {
+        guard let vm = viewModel, vm.activeTool == .region, mouseInside else { return [] }
+        var areas: [NSRect] = []
+        if options.showScreenCrosshair {
+            areas.append(NSRect(x: 0, y: mousePos.y - 2, width: bounds.width, height: 4))
+            areas.append(NSRect(x: mousePos.x - 2, y: 0, width: 4, height: bounds.height))
+        }
+        if vm.selectionRect == nil, options.showMagnifier || options.showInfo {
+            areas.append(loupeLayout(at: mousePos).frame.insetBy(dx: -4, dy: -4))
+        }
+        return areas
     }
 
     /// ShareX-style selection outline: black line with white dashes running over it.
@@ -772,7 +836,9 @@ final class OverlayView: NSView {
         return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
     }
 
-    private func drawSizeLabel(_ rect: NSRect, showCoords: Bool = false) {
+    private static let sizeLabelPadding = NSSize(width: 8, height: 5)
+
+    private func sizeLabel(for rect: NSRect, showCoords: Bool) -> (text: NSAttributedString, frame: NSRect) {
         let sf = scaleFactor
         let text: String
         if showCoords {
@@ -787,14 +853,17 @@ final class OverlayView: NSView {
             attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .semibold),
                          .foregroundColor: NSColor.white])
         let sz = str.size()
-        let hPad: CGFloat = 8; let vPad: CGFloat = 5
-        let labelW = sz.width + hPad * 2
-        let labelH = sz.height + vPad * 2
+        let labelW = sz.width + Self.sizeLabelPadding.width * 2
+        let labelH = sz.height + Self.sizeLabelPadding.height * 2
         // Smart placement: prefer below selection, flip above when near bottom edge
         let spaceBelow = bounds.height - rect.maxY
         let ly: CGFloat = spaceBelow >= labelH + 8 ? rect.maxY + 6 : rect.minY - labelH - 6
         let lx = max(2, min(rect.midX - labelW / 2, bounds.width - labelW - 2))
-        let bgRect = NSRect(x: lx, y: ly, width: labelW, height: labelH)
+        return (str, NSRect(x: lx, y: ly, width: labelW, height: labelH))
+    }
+
+    private func drawSizeLabel(_ rect: NSRect, showCoords: Bool = false) {
+        let (str, bgRect) = sizeLabel(for: rect, showCoords: showCoords)
         // Dark frosted pill background
         let pill = NSBezierPath(roundedRect: bgRect, xRadius: 5, yRadius: 5)
         NSColor.black.withAlphaComponent(0.72).setFill()
@@ -802,7 +871,8 @@ final class OverlayView: NSView {
         // Subtle white border for depth
         NSColor.white.withAlphaComponent(0.12).setStroke()
         pill.lineWidth = 0.5; pill.stroke()
-        str.draw(at: NSPoint(x: lx + hPad, y: ly + vPad))
+        str.draw(at: NSPoint(x: bgRect.minX + Self.sizeLabelPadding.width,
+                             y: bgRect.minY + Self.sizeLabelPadding.height))
     }
 
     // ShareX-style pixel magnifier with coordinate readout.
@@ -833,51 +903,49 @@ final class OverlayView: NSView {
         return field
     }
 
-    private func drawMagnifier(at pos: NSPoint, in ctx: CGContext) {
+    private static let loupeTextAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .medium), .foregroundColor: NSColor.white,
+    ]
+    private static let loupePadding = NSSize(width: 5, height: 4)
+    private static let swatchSize: CGFloat = 12
+    private static let swatchGap: CGFloat = 5
+
+    private struct LoupeLayout {
+        /// The loupe and the readout under it.
+        let frame: NSRect
+        /// Side of the loupe, 0 when it is turned off.
+        let loupeSide: CGFloat
+        let readoutWidth: CGFloat
+        let lineHeight: CGFloat
+        /// The pixel under the cursor, counted from the top left.
+        let pixel: CGPoint
+        let coordinates: NSAttributedString
+    }
+
+    private func loupeLayout(at pos: NSPoint) -> LoupeLayout {
         // ShareX defaults: 15 source pixels per side, 10 pt per pixel, round loupe.
-        let pixelCount = options.magnifierPixelCount   // odd, clamped in RegionCaptureOptions
-        let zoom = CGFloat(options.magnifierPixelSize)
-        let half = pixelCount / 2
-        let showLoupe = options.showMagnifier
-        let magW = showLoupe ? CGFloat(pixelCount) * zoom : 0
+        let magW = options.showMagnifier
+            ? CGFloat(options.magnifierPixelCount) * CGFloat(options.magnifierPixelSize) : 0
         let magH = magW
 
         // Map the cursor to image pixels with the real image/view ratio.
-        let imgW = CGFloat(baseCGImage.width)
-        let imgH = CGFloat(baseCGImage.height)
-        let sfX = bounds.width  > 0 ? imgW / bounds.width  : scaleFactor
-        let sfY = bounds.height > 0 ? imgH / bounds.height : scaleFactor
-        // Cursor pixel and the loupe's source square, in top-down pixel coords.
-        let cx = (pos.x * sfX).rounded(.down)
-        let cyTop = (pos.y * sfY).rounded(.down)
-        let srcTop = CGRect(x: cx - CGFloat(half), y: cyTop - CGFloat(half),
-                            width: CGFloat(pixelCount), height: CGFloat(pixelCount))
-        let visibleTop = srcTop.intersection(CGRect(x: 0, y: 0, width: imgW, height: imgH))
-        guard !visibleTop.isNull, !visibleTop.isEmpty else { return }
-        // `cropping(to:)` counts from the top, like this rect.
-        guard let cropped = baseCGImage.cropping(to: visibleTop) else { return }
+        let sfX = bounds.width  > 0 ? CGFloat(baseCGImage.width) / bounds.width  : scaleFactor
+        let sfY = bounds.height > 0 ? CGFloat(baseCGImage.height) / bounds.height : scaleFactor
+        let pixel = CGPoint(x: (pos.x * sfX).rounded(.down), y: (pos.y * sfY).rounded(.down))
 
-        // Info HUD size (needed up front to keep loupe + HUD on screen together)
-        let pixelColor: NSColor = samplePixelColor(
-            from: cropped, x: Int(cx - visibleTop.minX), y: Int(cyTop - visibleTop.minY)
-        ) ?? .gray
-        var rC: CGFloat = 0, gC: CGFloat = 0, bC: CGFloat = 0
-        pixelColor.usingColorSpace(.sRGB)?.getRed(&rC, green: &gC, blue: &bC, alpha: nil)
-        let hex = String(format: "#%02X%02X%02X", Int(rC * 255), Int(gC * 255), Int(bC * 255))
-        let font = NSFont.monospacedSystemFont(ofSize: 10, weight: .medium)
-        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
-        let coordStr = NSAttributedString(string: "X: \(Int(cx)) Y: \(Int(cyTop))", attributes: attrs)
-        let hexStr   = NSAttributedString(string: hex, attributes: attrs)
-        let cpad: CGFloat = 5; let vpad: CGFloat = 4
-        let swatchSize: CGFloat = 12; let swatchGap: CGFloat = 5
-        let lineH = max(coordStr.size().height, swatchSize) + vpad * 2
+        let attrs = Self.loupeTextAttributes
+        let coordStr = NSAttributedString(string: "X: \(Int(pixel.x)) Y: \(Int(pixel.y))", attributes: attrs)
+        // Any colour is as wide as any other in a monospaced font.
+        let hexWidth = NSAttributedString(string: "#000000", attributes: attrs).size().width
+        let cpad = Self.loupePadding.width
+        let lineH = max(coordStr.size().height, Self.swatchSize) + Self.loupePadding.height * 2
         let hudW = options.showInfo
             ? max(magW, coordStr.size().width + cpad * 2,
-                  swatchSize + swatchGap + hexStr.size().width + cpad * 2)
+                  Self.swatchSize + Self.swatchGap + hexWidth + cpad * 2)
             : 0
         let hudH: CGFloat = options.showInfo ? lineH * 2 + 2 : 0
         let blockW = max(magW, hudW)
-        let blockH = magH + (showLoupe && options.showInfo ? 3 : 0) + hudH
+        let blockH = magH + (options.showMagnifier && options.showInfo ? 3 : 0) + hudH
 
         // Position below-right of the cursor; flip sides to stay on this display.
         let gap: CGFloat = 20
@@ -885,6 +953,44 @@ final class OverlayView: NSView {
         var my = pos.y + gap
         if mx + blockW > bounds.width  - 8 { mx = pos.x - gap - blockW }
         if my + blockH > bounds.height - 8 { my = pos.y - gap - blockH }
+        return LoupeLayout(frame: NSRect(x: mx, y: my, width: blockW, height: blockH),
+                           loupeSide: magW, readoutWidth: hudW, lineHeight: lineH,
+                           pixel: pixel, coordinates: coordStr)
+    }
+
+    private func drawMagnifier(at pos: NSPoint, in ctx: CGContext) {
+        let layout = loupeLayout(at: pos)
+        let pixelCount = options.magnifierPixelCount   // odd, clamped in RegionCaptureOptions
+        let zoom = CGFloat(options.magnifierPixelSize)
+        let half = pixelCount / 2
+        let showLoupe = options.showMagnifier
+        let magW = layout.loupeSide
+        let magH = magW
+        let (mx, my) = (layout.frame.minX, layout.frame.minY)
+
+        // Cursor pixel and the loupe's source square, in top-down pixel coords.
+        let imgW = CGFloat(baseCGImage.width)
+        let imgH = CGFloat(baseCGImage.height)
+        let (cx, cyTop) = (layout.pixel.x, layout.pixel.y)
+        let srcTop = CGRect(x: cx - CGFloat(half), y: cyTop - CGFloat(half),
+                            width: CGFloat(pixelCount), height: CGFloat(pixelCount))
+        let visibleTop = srcTop.intersection(CGRect(x: 0, y: 0, width: imgW, height: imgH))
+        guard !visibleTop.isNull, !visibleTop.isEmpty else { return }
+        // `cropping(to:)` counts from the top, like this rect.
+        guard let cropped = baseCGImage.cropping(to: visibleTop) else { return }
+
+        let pixelColor: NSColor = samplePixelColor(
+            from: cropped, x: Int(cx - visibleTop.minX), y: Int(cyTop - visibleTop.minY)
+        ) ?? .gray
+        var rC: CGFloat = 0, gC: CGFloat = 0, bC: CGFloat = 0
+        pixelColor.usingColorSpace(.sRGB)?.getRed(&rC, green: &gC, blue: &bC, alpha: nil)
+        let hex = String(format: "#%02X%02X%02X", Int(rC * 255), Int(gC * 255), Int(bC * 255))
+        let coordStr = layout.coordinates
+        let hexStr   = NSAttributedString(string: hex, attributes: Self.loupeTextAttributes)
+        let cpad = Self.loupePadding.width
+        let (swatchSize, swatchGap) = (Self.swatchSize, Self.swatchGap)
+        let (lineH, hudW) = (layout.lineHeight, layout.readoutWidth)
+        let hudH = lineH * 2 + 2
         let magRect = CGRect(x: mx, y: my, width: magW, height: magH)
 
         if showLoupe {
@@ -1138,7 +1244,11 @@ final class OverlayView: NSView {
                 if freehandPoints.count > 1 { freehandPoints[freehandPoints.count - 1] = cur }
             }
         case .region:
-            if let s = dragStart { liveSelectionRect = makeRect(s, cur) }
+            guard let start = dragStart else { return }
+            let old = liveSelectionRect, new = makeRect(start, cur)
+            liveSelectionRect = new
+            redrawSelection(from: old, to: new)
+            return
         case .select:
             guard let ann = selectedAnnotation, let o = moveOrigin else { break }
             let dx = cur.x - o.x; let dy = cur.y - o.y; moveOrigin = cur
@@ -1291,11 +1401,18 @@ final class OverlayView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
+        var areas = cursorAreas()
+        let highlighted = hoveredWindowRect
         mousePos = convert(event.locationInWindow, from: nil)
         mouseInside = bounds.contains(mousePos)
         if viewModel?.activeTool == .region { updateHoveredWindow() }
         updateHoveredHandle(at: mousePos)
-        needsDisplay = true
+        if hoveredWindowRect != highlighted {
+            needsDisplay = true
+        } else {
+            areas += cursorAreas()
+            areas.forEach(redraw)
+        }
     }
 
     /// Updates `hoveredHandle` based on cursor proximity to the selected annotation's handles.
@@ -1303,7 +1420,7 @@ final class OverlayView: NSView {
         guard let vm = viewModel, vm.activeTool == .select,
               let sel = selectedAnnotation,
               let br = annotationBoundingRect(sel) else {
-            if hoveredHandle != nil { hoveredHandle = nil }
+            if hoveredHandle != nil { hoveredHandle = nil; needsDisplay = true }
             return
         }
         let c = sel.rotationCenter; let θ = sel.rotation

@@ -56,6 +56,7 @@ final class ScreenRecorderController: ObservableObject {
 
     /// Stops the active recording, encodes, and runs the after-capture pipeline.
     func stop() {
+        guard !recorder.isEncoding else { return }
         Task {
             do {
                 let url = try await recorder.stop()
@@ -80,6 +81,7 @@ final class ScreenRecorderController: ObservableObject {
     }
 
     func cancel() {
+        guard !recorder.isEncoding else { return }
         recorder.cancel()
         isRecording = false
         removeStatusItem()
@@ -164,6 +166,8 @@ final class ScreenRecorderController: ObservableObject {
 
     private func addToHistory(_ url: URL) async {
         let frame = try? await VideoTools.firstFrame(of: url)
+        // Quitting while a recording is being saved asks for the same entry twice.
+        guard !CaptureHistoryManager.shared.items.contains(where: { $0.filePath == url.path }) else { return }
         CaptureHistoryManager.shared.add(HistoryItem(
             filePath: url.path,
             sourceRect: .zero,
@@ -230,6 +234,10 @@ final class ScreenRecorderController: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self else { return }
+                if self.recorder.isEncoding {
+                    self.statusItem?.button?.title = "Saving…"
+                    continue
+                }
                 self.elapsedSeconds = self.recorder.elapsedSeconds
                 let m = self.elapsedSeconds / 60
                 let s = self.elapsedSeconds % 60

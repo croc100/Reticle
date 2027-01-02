@@ -669,7 +669,7 @@ final class CaptureCoordinator: ObservableObject {
             let filename = ctx.outputURLs.first?.lastPathComponent ?? "screenshot.png"
             var uploadedURL: URL?
             if awaitUpload {
-                if let data = ImageEncoding.pngData(from: finalImage) {
+                if let data = await ImageEncoding.pngDataInBackground(from: finalImage) {
                     let payload = UploadPayload(
                         data: data, filename: UploadService.pngFilename(filename),
                         contentType: "image/png")

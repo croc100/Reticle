@@ -11,7 +11,9 @@ import UniformTypeIdentifiers
 /// ScreenCaptureKit only delivers a frame when something on screen changed, so
 /// each frame is shown for as long as it really was on screen.  A fixed delay
 /// would play every pause back in an instant.
-final class GIFEncoder {
+///
+/// Unchecked because the recorder only uses it from its callback queue.
+final class GIFEncoder: @unchecked Sendable {
 
     /// Frames per second worth putting in a GIF; more only makes it bigger.
     static let maximumFPS = 15
