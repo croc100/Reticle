@@ -52,11 +52,12 @@ log "region (try $try): $RESULT"
 "$D" key 7; sleep 1; "$D" drag 320 260 440 320; sleep 1; "$D" key 11; sleep 1; "$D" drag 460 260 580 320; sleep 1; shot 07b-effects
 "$D" key 12; sleep 1; "$D" drag 300 120 660 360; sleep 3
 FILE="$(find ~/Pictures/Reticle -type f | xargs ls -t | head -1)"; cp "$FILE" "$OUT/08-annotated.png"
+# The first two should differ from the plain capture, the last should not.
 for effect in "pixelate 20" "blur 160" "untouched 290"; do
   set -- $effect; w=120; [ "$1" = untouched ] && w=60
   "$D" crop "$OUT/08-annotated.png" /tmp/after.png "$2" 140 $w 60
   "$D" crop "$OUT/05-region-result.png" /tmp/before.png "$2" 140 $w 60
-  log "effect $1, against the plain capture: $("$D" compare /tmp/after.png /tmp/before.png | tr '\n' ' ')"
+  log "effect $1, against the plain capture: $("$D" compare /tmp/after.png /tmp/before.png | grep -o 'difference [0-9.]*')"
 done
 
 # ── Full screen, right after, with the preview of the last one still up ─────

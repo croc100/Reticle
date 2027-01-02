@@ -10,6 +10,10 @@ All notable changes to Reticle are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- **Captures keep full color.** Color bled a few pixels across sharp edges, which softened small
+  colored text and thin lines.
+
 ## [0.6.1] — 2027-01-02
 
 **Update if you use static masks or Pixelate.** In 0.6.0 both could leave part of what they were
