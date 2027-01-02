@@ -105,12 +105,15 @@ jobs:
           test -f "$DATA" || { echo "::error::App Intents metadata missing from the bundle"; exit 1; }
           python3 -c "import json,sys; d=json.load(open(sys.argv[1])); a=len(d.get('actions',[])); print(a,'actions,',len(d.get('autoShortcuts',[])),'app shortcuts'); sys.exit('::error::no App Intents actions were extracted' if a==0 else 0)" "$DATA"
 
-      # ── Code-sign (ad-hoc for unsigned build) ────────────────────────────
-      # Ad-hoc signing lets the binary run on the build machine and pass
-      # Gatekeeper on developer machines with spctl disabled.
-      # A proper Developer ID signature is needed for notarization (v1.0).
-      - name: Ad-hoc sign
-        run: codesign --force --deep --sign - build/Reticle.app
+      # ── Code-sign ─────────────────────────────────────────────────────────
+      # Always with the same certificate: macOS ties Screen Recording and
+      # Accessibility to it, and an ad-hoc signature loses both on every update.
+      # A Developer ID is still needed for notarization (v1.0).
+      - name: Sign
+        env:
+          SIGNING_P12_BASE64: ${{ secrets.SIGNING_P12_BASE64 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
+        run: scripts/sign-app.sh build/Reticle.app --require-certificate
 
       # Nothing else here runs the packaged app, and a bundle that cannot find a
       # framework only shows it at launch.

@@ -10,6 +10,12 @@ All notable changes to Reticle are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- **Updates keep Screen Recording and Accessibility access.** Every release had a different
+  signature, so macOS took each one for a new app. From this version on they share one. Updating
+  from 0.6.0 or earlier still asks one last time, and Reticle now clears the old entry that stayed
+  turned on in System Settings without working.
+
 ## [0.6.0] — 2026-12-30
 
 **0.5.0 stops at launch on every Mac, so it cannot update itself.** Download this version, or run

@@ -303,11 +303,14 @@ Grab the latest `Reticle-x.x.x.dmg` from [Releases](https://github.com/croc100/R
 git clone https://github.com/croc100/Reticle.git
 cd Reticle
 scripts/package-app.sh          # → build/Reticle.app, with Shortcuts actions
+scripts/sign-app.sh build/Reticle.app
 # Or open Package.swift in Xcode → select ReticleApp scheme → Run
 ```
 
 `swift build -c release` alone produces a bare executable without the App Intents
 metadata, so the Shortcuts actions will not appear.
+
+To keep permissions from one build to the next, run `scripts/make-signing-cert.sh --local-only` once.
 
 Grant **Screen Recording** permission on first launch.  
 Grant **Accessibility** permission for scroll capture and hotkey recording.
