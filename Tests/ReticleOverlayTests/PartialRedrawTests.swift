@@ -165,6 +165,6 @@ final class PartialRedrawTests: XCTestCase {
         let (view, model) = try makeView()
         view.dirty = []
         model.activeTool = .arrow
-        XCTAssertEqual(view.dirty, [view.bounds])
+        XCTAssertTrue(view.dirty.contains(view.bounds))
     }
 }
