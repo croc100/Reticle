@@ -194,6 +194,9 @@ public actor Capturer {
 
     private func baseConfig() -> SCStreamConfiguration {
         let config = SCStreamConfiguration()
+        // Full color for every pixel. Left unset, frames arrive with their color
+        // at a lower resolution, and it bleeds across sharp edges and small text.
+        config.pixelFormat = kCVPixelFormatType_32BGRA
         config.showsCursor = false
         config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
         config.queueDepth = 3
