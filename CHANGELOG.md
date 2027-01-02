@@ -10,6 +10,8 @@ All notable changes to Reticle are documented here.
 
 ## [Unreleased]
 
+## [0.6.2] — 2027-01-02
+
 ### Fixed
 - **Captures keep full color.** Color bled a few pixels across sharp edges, which softened small
   colored text and thin lines.
