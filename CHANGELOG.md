@@ -10,6 +10,11 @@ All notable changes to Reticle are documented here.
 
 ## [Unreleased]
 
+## [0.6.1] — 2027-01-02
+
+**Update if you use static masks or Pixelate.** In 0.6.0 both could leave part of what they were
+meant to hide readable. Captures already shared are worth a second look.
+
 ### Fixed
 - **Updates keep Screen Recording and Accessibility access.** Every release had a different
   signature, so macOS took each one for a new app. From this version on they share one. Updating
@@ -19,6 +24,7 @@ All notable changes to Reticle are documented here.
   blur and pixelate masks are made from the content under them instead of its mirror image.
 - **Pixelated areas are solid to their edges.** The blocks at the edge could come out see-through
   and leave a strip of the original readable, in static masks and in the Pixelate tool.
+- **`brew uninstall --zap` removes Reticle's settings**; it looked for them under the wrong name.
 
 ## [0.6.0] — 2026-12-30
 

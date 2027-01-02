@@ -5,6 +5,21 @@ import Footer from '../components/Footer.astro';
 
 const releases = [
   {
+    version: '0.6.1',
+    date: '2027-01-02',
+    tag: 'alpha',
+    changes: {
+      added: [],
+      fixed: [
+        'Static masks land where they were set in region, window and second-display captures — in 0.6.0 they could miss what they were meant to hide',
+        'Pixelated areas are solid to their edges, in static masks and in the Pixelate tool — a strip of the original could stay readable',
+        'Updates keep Screen Recording and Accessibility access. Updating from 0.6.0 or earlier still asks one last time',
+        'brew uninstall --zap removes the settings of Reticle',
+      ],
+      changed: [],
+    },
+  },
+  {
     version: '0.6.0',
     date: '2026-12-30',
     tag: 'alpha',
