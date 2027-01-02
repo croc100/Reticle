@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Dock 아이콘 숨김 — 메뉴바 전용 앱
-        NSApp.setActivationPolicy(.accessory)
+        NSApp.setActivationPolicy(.accessory); VTHook.start()
 
         // Bring the drop zone back if it was left open.
         UploadDropPanel.shared.restoreIfNeeded()

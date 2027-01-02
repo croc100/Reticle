@@ -1,0 +1,27 @@
+name: Virtual tests
+on:
+  push:
+    branches: [ci/virtual-tests]
+permissions:
+  contents: read
+jobs:
+  vt:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+      - uses: actions/cache@v4
+        with:
+          path: .build
+          key: ${{ runner.os }}-spm-v2-${{ hashFiles('Package.resolved') }}
+          restore-keys: ${{ runner.os }}-spm-v2-
+      - name: Tools
+        run: |
+          (brew install -q minio/stable/minio minio/stable/mc switchaudio-osx || brew install -q minio minio-mc switchaudio-osx) 2>&1 | tail -3
+          brew install -q --cask blackhole-2ch 2>&1 | tail -3; sudo killall coreaudiod; sleep 3
+      - run: CONFIG=debug scripts/package-app.sh build && codesign --force --deep --sign - build/Reticle.app
+      - run: bash vt/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: vt, path: smoke-out, retention-days: 3}
