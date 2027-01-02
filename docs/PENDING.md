@@ -55,21 +55,15 @@ before publishing. Users of 0.5.0 cannot update from inside the app, because it 
 
 [PR #1](https://github.com/croc100/Reticle/pull/1) is a deliberate draft. Its filename and
 redaction fixes went to `main` with #32; what is left moves where mask pixels land on screen. On a
-1× display region and full-screen captures are confirmed; the rest below is still owed. Until it
+1× display region and full-screen captures are confirmed; what is still owed is below. Until it
 is merged, `main` puts masks in the wrong place in every capture that does not start at the top
 left of the main display.
 
-- [ ] **Static mask placement.** Draw a mask over a known region, then capture full-screen,
-  region, window, and on a secondary display. The mask must land on the same content every
-  time. Most likely to still be subtly wrong, because each capture path supplies
-  `sourceRect.origin` separately.
-- [ ] **Blur and pixelate content.** Mask recognisable content near the top of the screen.
-  The masked area must be a blurred version of *what was under it*, not of the mirrored
-  position lower down. Solid fill was never affected, so it proves nothing here.
-- [ ] **Multi-monitor with a negative origin** — a display placed left of or above the main
-  one. The offset arithmetic is signed and untested against that.
-- [ ] **Retina vs non-Retina.** `scaleFactor` conversion is unit-tested only against
-  synthetic values. One capture on a 1× external display.
+Checked on a Retina Mac with region, full-screen, All Screens and window captures: solid, blurred and
+pixelated masks sit on the exact pixels. Selecting by hand and negative origins are covered by tests.
+
+- [ ] **A display left of or above the main one**, for real. The arithmetic is tested, the capture
+  is not.
 
 ---
 

@@ -175,6 +175,13 @@ let package = Package(
             dependencies: ["ReticleCapture"],
             path: "Tests/ReticleCaptureTests"
         ),
+        // Covers the PII pattern set, which is pure string matching. The Vision OCR step
+        // around it needs real rendered text and is not exercised here.
+        .testTarget(
+            name: "ReticleVisionTests",
+            dependencies: ["ReticleVision", "ReticleCore"],
+            path: "Tests/ReticleVisionTests"
+        ),
         // SigV4 signing, object-key encoding and the dot-path response parser —
         // all pure logic, so none of this needs a bucket or a network.
         // Tool shortcut table — hand-assigned keys, so collisions are the risk.
@@ -198,13 +205,6 @@ let package = Package(
             name: "ReticleUploadersTests",
             dependencies: ["ReticleUploaders"],
             path: "Tests/ReticleUploadersTests"
-        ),
-        // Covers the PII pattern set, which is pure string matching. The Vision OCR step
-        // around it needs real rendered text and is not exercised here.
-        .testTarget(
-            name: "ReticleVisionTests",
-            dependencies: ["ReticleVision", "ReticleCore"],
-            path: "Tests/ReticleVisionTests"
         ),
     ]
 )

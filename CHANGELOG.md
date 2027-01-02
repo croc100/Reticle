@@ -15,6 +15,10 @@ All notable changes to Reticle are documented here.
   signature, so macOS took each one for a new app. From this version on they share one. Updating
   from 0.6.0 or earlier still asks one last time, and Reticle now clears the old entry that stayed
   turned on in System Settings without working.
+- **Static masks land where they were set** in region, window and second-display captures, and
+  blur and pixelate masks are made from the content under them instead of its mirror image.
+- **Pixelated areas are solid to their edges.** The blocks at the edge could come out see-through
+  and leave a strip of the original readable, in static masks and in the Pixelate tool.
 
 ## [0.6.0] — 2026-12-30
 

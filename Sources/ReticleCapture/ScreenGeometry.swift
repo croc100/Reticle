@@ -30,6 +30,11 @@ public enum ScreenGeometry {
         appKitRect(fromQuartz: rect, primaryHeight: primaryHeight)
     }
 
+    /// Converts an AppKit-space rect to Quartz space.
+    public static func quartzRect(fromAppKit rect: CGRect) -> CGRect {
+        appKitRect(fromQuartz: rect, primaryHeight: primaryHeight)
+    }
+
     /// The `NSScreen` with the largest overlap with an AppKit-space rect.
     public static func screen(containing rect: CGRect) -> NSScreen? {
         NSScreen.screens.max {
