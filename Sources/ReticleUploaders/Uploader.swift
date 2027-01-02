@@ -93,6 +93,12 @@ public enum ImageEncoding {
         return mutable as Data
     }
 
+    /// Encodes away from the caller's actor. A full Retina screen takes long enough
+    /// to be felt when the main thread waits for it.
+    public static func pngDataInBackground(from image: CGImage) async -> Data? {
+        await Task.detached(priority: .userInitiated) { pngData(from: image) }.value
+    }
+
     /// MIME type guessed from a file extension, defaulting to octet-stream.
     public static func mimeType(forPathExtension ext: String) -> String {
         switch ext.lowercased() {

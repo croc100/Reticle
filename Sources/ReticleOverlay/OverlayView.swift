@@ -201,6 +201,8 @@ final class OverlayView: NSView {
         delegate?.overlayView(self, didFinish: final, sourceRect: toScreen(effectiveSel), scaleFactor: effectiveSF)
     }
 
+    /// Always redraws everything. Asking for only the parts that changed was measured
+    /// on a 5K display and took several times more CPU than this.
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext,
               let vm = viewModel else { return }

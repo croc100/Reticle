@@ -149,13 +149,16 @@ final class UploadService {
         historyID: UUID? = nil,
         notifyOnSuccess: Bool = false
     ) {
-        let built = destinations(for: options)
-        for problem in built.problems { report(problem) }
-        guard !built.isEmpty else { return }
-
-        for uploader in built.uploaders {
+        for uploader in readyUploaders(for: options) {
             send(payload, to: uploader, options: options, historyID: historyID, notify: notifyOnSuccess)
         }
+    }
+
+    /// The destinations that can be used, after reporting the ones that cannot.
+    private func readyUploaders(for options: Set<AfterCaptureOption>) -> [any Uploader] {
+        let built = destinations(for: options)
+        for problem in built.problems { report(problem) }
+        return built.uploaders
     }
 
     /// One destination, one activity row: progress while it runs, a link or a
@@ -248,6 +251,9 @@ final class UploadService {
     }
 
     /// Uploads an image, encoding it as PNG first.
+    ///
+    /// Every capture comes through here, most of them with nothing to upload to,
+    /// so the image is only encoded once there is a destination for it.
     func uploadImage(
         _ image: CGImage,
         filename: String = "screenshot.png",
@@ -255,13 +261,19 @@ final class UploadService {
         historyID: UUID? = nil,
         notifyOnSuccess: Bool = false
     ) {
-        guard let data = ImageEncoding.pngData(from: image) else {
-            report("Could not encode the image for upload.")
-            return
+        let uploaders = readyUploaders(for: options)
+        guard !uploaders.isEmpty else { return }
+        Task {
+            guard let data = await ImageEncoding.pngDataInBackground(from: image) else {
+                report("Could not encode the image for upload.")
+                return
+            }
+            let payload = UploadPayload(
+                data: data, filename: Self.pngFilename(filename), contentType: "image/png")
+            for uploader in uploaders {
+                send(payload, to: uploader, options: options, historyID: historyID, notify: notifyOnSuccess)
+            }
         }
-        upload(
-            UploadPayload(data: data, filename: Self.pngFilename(filename), contentType: "image/png"),
-            options: options, historyID: historyID, notifyOnSuccess: notifyOnSuccess)
     }
 
     /// Uploads are always PNG, so a capture saved as JPEG must not lend its
@@ -383,11 +395,13 @@ final class UploadService {
     /// Uploads an image that came from somewhere other than a capture — the
     /// clipboard, or a drag out of another app.
     func uploadImage(_ image: CGImage, named filename: String = "image.png") {
-        guard let data = ImageEncoding.pngData(from: image) else {
-            report("Could not encode the image for upload.")
-            return
+        Task {
+            guard let data = await ImageEncoding.pngDataInBackground(from: image) else {
+                report("Could not encode the image for upload.")
+                return
+            }
+            manualUpload(UploadPayload(data: data, filename: filename, contentType: "image/png"), localPath: nil)
         }
-        manualUpload(UploadPayload(data: data, filename: filename, contentType: "image/png"), localPath: nil)
     }
 
     /// Uploads plain text as a file — ShareX's text uploader, in miniature.

@@ -301,6 +301,19 @@ final class ScrollCapturerTests: XCTestCase {
         }
     }
 
+    /// Frames wait as PNG during a capture; what comes out may not depend on it.
+    func testStitchingCompactFramesGivesTheSamePixels() throws {
+        let page = try makePage()
+        let capturer = ScrollCapturer()
+        let frames = try [0, 32, 64].map { try makeFrame(of: page, scrolledBy: $0) }
+        let compact = frames.map(ScrollCapturer.compact)
+        XCTAssertFalse(zip(frames, compact).contains { $0 === $1 })
+
+        let expected = try capturer.stitch(frames), result = try capturer.stitch(compact)
+        XCTAssertEqual(result.height, expected.height)
+        XCTAssertEqual(result.dataProvider?.data as Data?, expected.dataProvider?.data as Data?)
+    }
+
     func testStitchOfThreeFramesKeepsGoing() throws {
         let page = try makePage()
         let capturer = ScrollCapturer()

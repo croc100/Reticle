@@ -35,6 +35,7 @@ public final class ScreenRecorder: NSObject {
     private var stream: SCStream?
     private var config: RecordingConfig?
     private var timer: Task<Void, Never>?
+    private var finishing: Task<URL, any Error>?
     private let callbackQueue = DispatchQueue(label: "com.reticle.recorder", qos: .userInitiated)
 
     // Encoders are accessed from the SCStream callback (nonisolated) and from
@@ -153,10 +154,26 @@ public final class ScreenRecorder: NSObject {
 
     // MARK: - Stop
 
-    /// Stops recording and encodes the output file.
+    /// Whether a recording is being stopped or written. True from the moment
+    /// ``stop()`` is called, so only one caller deals with the finished file.
+    public var isEncoding: Bool {
+        if case .encoding = state { return true }
+        return finishing != nil
+    }
+
+    /// Stops recording and encodes the output file. Called again while that is
+    /// under way, it waits for the same file.
     /// - Returns: The URL of the finished file.
     @discardableResult
     public func stop() async throws -> URL {
+        if let finishing { return try await finishing.value }
+        let task = Task { try await finishRecording() }
+        finishing = task
+        defer { finishing = nil }
+        return try await task.value
+    }
+
+    private func finishRecording() async throws -> URL {
         guard case .recording = state else {
             throw RecordingError.encoderFailure("stop() called while not recording.")
         }
@@ -180,7 +197,14 @@ public final class ScreenRecorder: NSObject {
             if let encoder = mp4 {
                 url = try await encoder.finish(endTime: CMClockGetTime(CMClockGetHostTimeClock()))
             } else if let encoder = gif {
-                url = try encoder.finish(endTime: CMClockGetTime(CMClockGetHostTimeClock()).seconds)
+                // Takes seconds for a long recording, which the main thread must not
+                // wait for. The queue the frames arrived on, so none is still being added.
+                let endTime = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+                url = try await withCheckedThrowingContinuation { continuation in
+                    callbackQueue.async {
+                        continuation.resume(with: Result { try encoder.finish(endTime: endTime) })
+                    }
+                }
             } else {
                 throw RecordingError.encoderFailure("No encoder active.")
             }
@@ -214,7 +238,7 @@ public final class ScreenRecorder: NSObject {
 
     /// Finishes a recording nobody asked to stop, keeping what was recorded.
     private func endByItself() async {
-        guard case .recording = state else { return }
+        guard case .recording = state, !isEncoding else { return }
         do {
             let url = try await stop()
             onEndedByItself?(.success(url))

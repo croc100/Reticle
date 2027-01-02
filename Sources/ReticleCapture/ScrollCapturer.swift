@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import ImageIO
 import ScreenCaptureKit
 
 // MARK: - ScrollCapturer
@@ -62,6 +63,10 @@ public final class ScrollCapturer {
     /// Rows at the bottom of a window that its rounded corners can reach, in pixels.
     private static let cornerRows = 60
 
+    /// Frames kept as bitmaps before the rest are compressed: about twelve of a
+    /// full-screen window on a Retina display.
+    private static let maximumBitmapBytes = 256 * 1024 * 1024
+
     // MARK: - Private state
 
     private let capturer = Capturer()
@@ -99,10 +104,21 @@ public final class ScrollCapturer {
         }
 
         // Capture initial frame.
-        var frames: [CGImage] = []
+        //
+        // A long page is some eighty Retina frames, which as bitmaps come to well over
+        // a gigabyte. Past a limit they wait as PNG, encoded while the page settles;
+        // shorter pages skip that, because decoding them again takes time at the end.
+        var frames: [Task<CGImage, Never>] = []
+        var bitmapBytes = 0
+        func keep(_ image: CGImage) {
+            bitmapBytes += image.bytesPerRow * image.height
+            let compacts = bitmapBytes > Self.maximumBitmapBytes
+            frames.append(Task.detached(priority: .userInitiated) { compacts ? Self.compact(image) : image })
+        }
         var alignments: [FrameAlignment] = []
         let first = try await capturer.capture(mode: .window(CGWindowID(window.windowID)))
-        frames.append(first.image)
+        var previous = first.image
+        keep(previous)
 
         var noProgressStreak = 0
         var height = first.image.height
@@ -113,7 +129,6 @@ public final class ScrollCapturer {
             try await Task.sleep(nanoseconds: settleDelay)
 
             let shot = try await capturer.capture(mode: .window(CGWindowID(window.windowID)))
-            guard let previous = frames.last else { break }
 
             // An alignment that cannot be found at all counts as no progress
             // rather than as a reason to stop outright: one bad frame, mid
@@ -126,12 +141,30 @@ public final class ScrollCapturer {
             }
 
             noProgressStreak = 0
-            frames.append(shot.image)
+            previous = shot.image
+            keep(previous)
             alignments.append(alignment)
             height += alignment.scrolled
         }
 
-        return try stitch(frames, alignments: alignments)
+        var compacted: [CGImage] = []
+        for frame in frames { compacted.append(await frame.value) }
+        return try stitch(compacted, alignments: alignments)
+    }
+
+    /// The same picture backed by PNG data instead of a bitmap, decoded each time
+    /// it is drawn and not kept. `image` itself when it cannot be encoded.
+    static func compact(_ image: CGImage) -> CGImage {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil)
+        else { return image }
+        CGImageDestinationAddImage(destination, image, nil)
+        let uncached = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard CGImageDestinationFinalize(destination),
+              let source = CGImageSourceCreateWithData(data, uncached),
+              let compact = CGImageSourceCreateImageAtIndex(source, 0, uncached)
+        else { return image }
+        return compact
     }
 
     // MARK: - CGEvent scroll
@@ -454,8 +487,10 @@ public final class ScrollCapturer {
         var top = totalHeight
         for strip in strips {
             top -= strip.height
-            ctx.draw(strip.image,
-                     in: CGRect(x: 0, y: top, width: width, height: strip.height))
+            autoreleasepool {
+                ctx.draw(strip.image,
+                         in: CGRect(x: 0, y: top, width: width, height: strip.height))
+            }
         }
 
         guard let result = ctx.makeImage() else { throw ScrollCaptureError.contextFailed }
