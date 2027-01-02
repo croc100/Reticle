@@ -10,7 +10,13 @@ All notable changes to Reticle are documented here.
 
 ## [Unreleased]
 
-On `main` since 0.5.0, not yet tagged.
+## [0.6.0] — 2026-12-30
+
+**0.5.0 stops at launch on every Mac, so it cannot update itself.** Download this version, or run
+`brew upgrade --cask reticle`.
+
+Known problem: static masks are placed correctly only in captures that start at the top left of the
+main display. Check region and window captures before sharing them.
 
 ### Uploads — ShareX parity
 - **ShareX `.sxcu` custom uploader import** — destinations written for ShareX work
@@ -38,6 +44,14 @@ On `main` since 0.5.0, not yet tagged.
   **system or the microphone** (macOS 15)
   and upload when finished. Recordings appear in the capture history
 
+- Pointing at a window picks that window; an invisible one of the system could be picked
+  instead, and the whole screen was captured
+- **Window and scroll captures no longer time out** on a window where nothing moves (macOS 14
+  and later)
+- A dashed border shows the area being recorded; it is not in the recording
+- Quitting while recording keeps the recording. It used to leave a file that did not play
+- **Scroll capture reaches the end of long pages.** It gave up after 60 small steps; it now
+  takes larger ones, up to 60,000 pixels, and Esc stops it early and keeps what it has
 - ⌘⇧V opens the clipboard history again, in a window large enough to read
 
 ### Annotating

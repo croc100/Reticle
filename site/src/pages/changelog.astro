@@ -5,6 +5,38 @@ import Footer from '../components/Footer.astro';
 
 const releases = [
   {
+    version: '0.6.0',
+    date: '2026-12-30',
+    tag: 'alpha',
+    changes: {
+      added: [
+        'Capture Active Window, Capture Current Screen, Capture All Screens and Capture Text',
+        'Region recording with a border around the area, GIF, frames per second, and system or microphone sound (macOS 15)',
+        'Tools — combine, split, cut out and beautify images, convert video, video thumbnails, file checksums',
+        'Watched folders that upload new files, a drop zone, upload from the clipboard, and an uploads panel with progress and retry',
+        'ShareX .sxcu custom uploaders, URL shorteners, deletion links, and S3-compatible services such as Cloudflare R2',
+        'Shortcuts actions, Services menu, share sheet, and captures searchable in Spotlight by the text in them',
+        'QR codes — generate, scan a region, or read them in every capture',
+        'Hotkeys for twelve more actions, single-key tools while annotating, and redo',
+      ],
+      fixed: [
+        'Version 0.5.0 stopped at launch on every Mac and cannot update itself — download this version by hand',
+        'Region captures, blur and pixelate used the mirror image of the selected area, and Retina captures were half the resolution',
+        'Blur and pixelate were weaker in the saved file than on screen',
+        'Window captures could time out, and scroll captures stopped early on long pages',
+        'SFTP uploads always failed, and S3 uploads failed with spaces in the path',
+        'Quitting while recording left a file that did not play',
+        'Known problem: static masks are placed correctly only in captures that start at the top left of the main display',
+      ],
+      changed: [
+        'One download for Apple Silicon and Intel',
+        'Passwords and keys for upload services moved to the login keychain',
+        'SFTP checks the host key — servers that are not in known_hosts need their fingerprint in Settings → Pipeline',
+        'Licence: Apache 2.0 with the Commons Clause',
+      ],
+    },
+  },
+  {
     version: '0.5.0',
     date: '2026-06-03',
     tag: 'alpha',

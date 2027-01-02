@@ -11,13 +11,13 @@ displays and recordings with sound still need a real one.
 
 ---
 
-## 1. Before the next release
+## 1. What the 0.6.0 release rests on
 
 **0.5.0 does not start on any Mac.** Its DMG has no `Sparkle.framework` and the executable has no
 path to one, so macOS stops it at launch. It is also Apple silicon only, although the README and
 the site promise Intel. `scripts/package-app.sh` is fixed, and the release job now starts the app
-before publishing. Users of 0.5.0 cannot update from inside the app, because it never opens: say so
-in the release notes.
+before publishing. Users of 0.5.0 cannot update from inside the app, because it never opens; the
+0.6.0 notes say so.
 
 ### Seen working on a GitHub Mac (macOS 15, one 1× display)
 
@@ -26,15 +26,20 @@ in the release notes.
 - [x] Arrow, blur and pixelate land in the file where they were drawn
 - [x] Capture Current Screen, straight after another capture, without the preview in it
 - [x] All tool windows and all Settings tabs open
+- [x] Capture Text reads what was selected
+- [x] Recording: the screen twice in a row, a region, and a GIF that ends at its 30 s limit, all
+  with nothing moving on screen
+- [x] ⌘⇧V opens the clipboard history
 - [x] Static masks (PR #1) cover the right place in a region and in a full-screen capture
 
 ### Still needs a real Mac
 
 - [ ] **Retina and two displays**: region capture, Capture Current Screen, Active Window and All
   Screens, with a display left of or above the main one
-- [ ] **Recording**: twice in a row, a region, a GIF past 30 s, a screen where nothing moves, with
-  system sound and with the microphone
-- [ ] **Scroll capture** on a page with a sticky header, and of a covered window
+- [ ] **Recording** with system sound and with the microphone
+- [ ] **Region recording border**: visible around the area and absent from the file
+- [ ] **Quit while recording**: the file plays afterwards
+- [ ] **Scroll capture**: a long page with a sticky header to its end, Esc part way, a covered window
 - [ ] **Paste into Slack, Figma, Pages and Preview**
 - [ ] **Clipboard history**: copy back, upload, pin, OCR and save an image entry
 - [ ] **Hotkeys**: record, clear with Delete, cancel with Esc, assign the new actions
@@ -72,7 +77,6 @@ left of the main display.
 1. **Notarization.** The first thing a new user meets is a "damaged app" warning, and the README
    asks for `xattr -dr com.apple.quarantine`. This is the biggest thing between Reticle and
    ShareX's download-and-run, and it needs a paid Apple Developer ID.
-2. **Version number.** Once §1 passes: 0.6.0, or 1.0 if notarization lands too.
 
 ---
 
@@ -96,9 +100,6 @@ left of the main display.
   SwiftLint.
 - The site overrides css-select, css-what and domutils because svgo pins vulnerable versions.
   Drop the overrides once svgo updates.
-
-- **`site/` docs describe 0.5.0.** They deploy as soon as they reach `main`, so add the new
-  captures, region recording and hotkey rules together with the release, not before.
 
 ---
 
