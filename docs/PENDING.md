@@ -31,33 +31,33 @@ before publishing. Users of 0.5.0 cannot update from inside the app, because it 
 - [x] ⌘⇧V opens the clipboard history
 - [x] Static masks (PR #1) cover the right place in a region and in a full-screen capture
 
-### Seen working in the virtual tests
+Added on 2027-01-02, with the 0.6.1 code and a hook that called the app's own capture, recording and
+upload code. The hotkeys and the window picker were not part of it.
+[The run](https://github.com/croc100/Reticle/actions/runs/53252335361) is marked failed only because
+its "header once" check sampled a column that crosses the white header text:
 
-[Run 53252335361](https://github.com/croc100/Reticle/actions/runs/53252335361), on a debug build of
-0.6.1 driven through a test hook that calls the app's own capture code. The run is marked failed
-because of its "header once" check, which sampled a column that crosses the white header text. The
-height of the two full captures, 6078 px, is exactly the title bar, one header and 150 rows.
-
-- [x] Scroll capture: a long page with a sticky header to its end, Esc part way, a covered window
-- [x] Recording the screen with system sound and with the microphone, and a region with system sound
-- [x] Uploads to MinIO (S3-compatible), SFTP and custom HTTP: each file matches the saved one
-- [x] Static masks with a 2× display left of and above a 1× main one: each display, All Screens, and
-  a region on the 2× display
+- [x] A virtual 2× display left of, and then above, a 1× main one: region, each display and All
+  Screens, with all four kinds of mask compared pixel by pixel
+- [x] Recording with system sound (screen and region) and with the microphone, through a virtual
+  sound device: the tone that was played is in the file, as long as the picture
+- [x] Scroll capture of 150 rows under a sticky header: every row once and whole, the header once;
+  stopped with Esc part way; and with another window covering the page
+- [x] Uploads to MinIO (S3-compatible), SFTP with a key, and a custom HTTP server on the same Mac:
+  each received the same picture as the saved file
 
 ### Still needs a real Mac
 
-- [ ] **Retina and two displays**: selecting a region by hand and Active Window, with a display left
-  of or above the main one
+- [ ] **Active Window on a second display**, and two displays connected for real
 - [ ] **Recording** with a real microphone
 - [ ] **Region recording border**: visible around the area and absent from the file
 - [ ] **Quit while recording**: the file plays afterwards
-- [ ] **Scroll capture** of a real page in a browser
+- [ ] **Scroll capture** of real sites: lazy loading, animation, a header that shrinks
 - [ ] **Paste into Slack, Figma, Pages and Preview**
 - [ ] **Clipboard history**: copy back, upload, pin, OCR and save an image entry
 - [ ] **Hotkeys**: record, clear with Delete, cancel with Esc, assign the new actions
 - [ ] **Color picker**: Escape cancels; picking does not click what is underneath
 - [ ] **PII redaction on real text**
-- [ ] **Uploads** to one real service over the internet
+- [ ] **Uploads** to one real service over the internet, such as Imgur or Cloudflare R2
 - [ ] **Watched folder**: a large file copied in is uploaded once, after it is complete
 - [ ] **Update from inside the app**, from this release to the next, and from that one to the one
   after: the second update must keep Screen Recording without asking
