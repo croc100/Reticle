@@ -95,7 +95,9 @@ if [ -d "$BIN_PATH/Sparkle.framework" ]; then
 fi
 
 # Every library the executable names by @rpath has to be in the bundle.
-otool -l "$APP/Contents/MacOS/Reticle" | grep -q "@executable_path/../Frameworks" \
+# No `grep -q`: it stops reading at the first match, otool then fails on the closed
+# pipe, and pipefail turns that into a missing path.
+otool -l "$APP/Contents/MacOS/Reticle" | grep "@executable_path/../Frameworks" >/dev/null \
   || { echo "error: Reticle would not find its frameworks" >&2; exit 1; }
 otool -L "$APP/Contents/MacOS/Reticle" | awk '$1 ~ /^@rpath\// && $1 !~ /libswift/ { sub("@rpath/", "", $1); print $1 }' |
   while read -r library; do
