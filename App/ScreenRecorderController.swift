@@ -56,8 +56,9 @@ final class ScreenRecorderController: ObservableObject {
 
     /// Stops the active recording, encodes, and runs the after-capture pipeline.
     func stop() {
-        guard !recorder.isEncoding else { return }
         Task {
+            // In here, so that two clicks in a row cannot both get past it.
+            guard !recorder.isEncoding else { return }
             do {
                 let url = try await recorder.stop()
                 isRecording = false

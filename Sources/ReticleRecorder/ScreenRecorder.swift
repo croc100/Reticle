@@ -154,10 +154,11 @@ public final class ScreenRecorder: NSObject {
 
     // MARK: - Stop
 
-    /// Whether a finished recording is still being written.
+    /// Whether a recording is being stopped or written. True from the moment
+    /// ``stop()`` is called, so only one caller deals with the finished file.
     public var isEncoding: Bool {
         if case .encoding = state { return true }
-        return false
+        return finishing != nil
     }
 
     /// Stops recording and encodes the output file. Called again while that is
@@ -237,7 +238,7 @@ public final class ScreenRecorder: NSObject {
 
     /// Finishes a recording nobody asked to stop, keeping what was recorded.
     private func endByItself() async {
-        guard case .recording = state else { return }
+        guard case .recording = state, !isEncoding else { return }
         do {
             let url = try await stop()
             onEndedByItself?(.success(url))
