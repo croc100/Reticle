@@ -1,13 +1,12 @@
 # Pending work
 
-Refreshed 2026-12-30, after #38 and the tools, hotkeys and recording work in #39. **When PR #1 is
-rebased, drop its copy of this file and keep this one.**
+Refreshed 2027-01-02, after the 0.6.1 changes and a run of virtual tests on a GitHub Mac.
 
 **Read this first:** the working machine is Windows with no Swift toolchain, so GitHub Actions is
 the only compiler. It can also run the app: the `Smoke test` workflow, started by hand, builds Reticle.app on a
 GitHub Mac, grants it screen recording, drives it with real mouse and key events, and keeps the
-screenshots as an artifact. That Mac has one 1× display and no sound input, so Retina, several
-displays and recordings with sound still need a real one.
+screenshots as an artifact. That Mac has one 1× display and no sound input. The virtual tests added
+a virtual 2× display and a virtual sound device; what they could not reach still needs a real Mac.
 
 ---
 
@@ -33,7 +32,9 @@ before publishing. Users of 0.5.0 cannot update from inside the app, because it 
 - [x] Static masks (PR #1) cover the right place in a region and in a full-screen capture
 
 Added on 2027-01-02, with the 0.6.1 code and a hook that called the app's own capture, recording and
-upload code. The hotkeys and the window picker were not part of it:
+upload code. The hotkeys and the window picker were not part of it.
+[The run](https://github.com/croc100/Reticle/actions/runs/53252335361) is marked failed only because
+its "header once" check sampled a column that crosses the white header text:
 
 - [x] A virtual 2× display left of, and then above, a 1× main one: region, each display and All
   Screens, with all four kinds of mask compared pixel by pixel
@@ -61,19 +62,6 @@ upload code. The hotkeys and the window picker were not part of it:
 - [ ] **Update from inside the app**, from this release to the next, and from that one to the one
   after: the second update must keep Screen Recording without asking
 - [ ] macOS 13 and 14: Settings… opens and comes to the front
-
-### PR #1 — static masks
-
-[PR #1](https://github.com/croc100/Reticle/pull/1) is a deliberate draft. Its filename and
-redaction fixes went to `main` with #32; what is left moves where mask pixels land on screen. On a
-1× display region and full-screen captures are confirmed; what is still owed is below. Until it
-is merged, `main` puts masks in the wrong place in every capture that does not start at the top
-left of the main display.
-
-Checked on a Retina Mac with region, full-screen, All Screens and window captures: solid, blurred and
-pixelated masks sit on the exact pixels. Selecting by hand and negative origins are covered by tests.
-
-- [x] A display left of or above the main one, with a virtual display on a GitHub Mac.
 
 ---
 
