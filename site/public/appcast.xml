@@ -36,5 +36,20 @@
         type="application/octet-stream"
       />
     </item>
+
+    <item>
+      <title>Reticle 0.6.1</title>
+      <pubDate>Sat, 02 Jan 2027 05:38:54 +0000</pubDate>
+      <sparkle:version>7</sparkle:version>
+      <sparkle:shortVersionString>0.6.1</sparkle:shortVersionString>
+      <sparkle:releaseNotesLink>https://croc100.github.io/Reticle/changelog/</sparkle:releaseNotesLink>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <enclosure
+        url="https://github.com/croc100/Reticle/releases/download/v0.6.1/Reticle-0.6.1.dmg"
+        sparkle:edSignature="wOrdKPlRJVLaGcmwlMVubu6ZSS86MkN6oDe1rGPQfPD/GQrVOlJd/Lzv9QfDtHUX+zsNOXdA0NVv3XmgUvbYAg=="
+        length="5820020"
+        type="application/octet-stream"
+      />
+    </item>
   </channel>
 </rss>
