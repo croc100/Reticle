@@ -146,6 +146,69 @@ final class FinalRenderTests: XCTestCase {
         }
     }
 
+    /// A pixelated area has to be solid to its edges, where the last blocks are partial.
+    func testPixelateHidesUpToTheEdge() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+        context.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)
+        for x in stride(from: 0, to: 100, by: 2) { context.fill(CGRect(x: x, y: 0, width: 1, height: 100)) }
+        let model = OverlayViewModel()
+        model.annotations = [PixelateAnnotation(rect: NSRect(x: 10, y: 10, width: 60, height: 40), pixelSize: 16)]
+        let result = try XCTUnwrap(model.renderFinalImage(
+            baseCGImage: try XCTUnwrap(context.makeImage()),
+            selectionRect: NSRect(x: 0, y: 0, width: 100, height: 100), scaleFactor: 1))
+        let bitmap = NSBitmapImageRep(cgImage: result)
+        for y in 10..<50 {
+            let row = try (10..<70).map { try XCTUnwrap(bitmap.colorAt(x: $0, y: y)).redComponent }
+            let changes = zip(row, row.dropFirst()).filter { abs($0 - $1) > 0.04 }.count
+            XCTAssertLessThanOrEqual(changes, 5, "stripes show at row \(y)")
+        }
+    }
+
+    private final class Receiver: OverlayViewDelegate {
+        var image: CGImage?, sourceRect = CGRect.zero, scaleFactor: CGFloat = 0
+        func overlayView(_ view: OverlayView, didFinish image: CGImage,
+                         sourceRect: CGRect, scaleFactor: CGFloat) {
+            (self.image, self.sourceRect, self.scaleFactor) = (image, sourceRect, scaleFactor)
+        }
+        func overlayViewDidCancel(_ view: OverlayView) {}
+    }
+
+    /// Masks are placed from the rect a selection reports, so on a Retina display, and on
+    /// one left of or below the main one, it has to be the place the pixels came from.
+    func testSelectionReportsWhereItsPixelsCameFrom() throws {
+        for origin in [NSPoint(x: 0, y: 0), NSPoint(x: -50, y: -50)] {
+            let window = NSWindow(contentRect: NSRect(origin: origin, size: NSSize(width: 50, height: 50)),
+                                  styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            // 100×100 pixels over 50×50 points.
+            let view = OverlayView(backgroundImage: try makeImage(), scaleFactor: 2)
+            window.contentView = view
+            let model = OverlayViewModel(), receiver = Receiver()
+            view.viewModel = model
+            view.delegate = receiver
+            model.selectionRect = NSRect(x: 12, y: 5, width: 20, height: 15)
+            view.requestFinish()
+
+            let image = try XCTUnwrap(receiver.image)
+            XCTAssertEqual(receiver.scaleFactor, 2)
+            XCTAssertEqual(image.width, 40)
+            XCTAssertEqual(image.height, 30)
+            // AppKit counts up from the bottom: 50 - (5 + 15) = 30.
+            XCTAssertEqual(receiver.sourceRect,
+                           CGRect(x: window.frame.minX + 12, y: window.frame.minY + 30, width: 20, height: 15))
+            XCTAssertEqual(window.frame.origin, origin)
+            // The red band ends at pixel row 20, which is row 10 of the selection.
+            let above = try color(image, x: 20, y: 8), below = try color(image, x: 20, y: 12)
+            XCTAssertGreaterThan(above.redComponent, above.greenComponent)
+            XCTAssertGreaterThan(below.greenComponent, below.redComponent)
+        }
+    }
+
     /// Turned a quarter, a wide bar stands upright; the file has to agree.
     func testRotatedBlackoutCoversWhatTheScreenShowed() throws {
         let model = OverlayViewModel()

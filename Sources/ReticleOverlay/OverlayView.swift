@@ -394,7 +394,9 @@ final class OverlayView: NSView {
                                height: CGFloat(baseCGImage.height))
         guard !pr.intersection(imgBounds).isEmpty,
               let cropped = baseCGImage.cropping(toBottomLeft: pr.intersection(imgBounds)) else { return }
-        let ci = CIImage(cgImage: cropped)
+        // Repeating the edge keeps the partial blocks there solid. Left alone they come
+        // out see-through, and a strip of what they should hide shows.
+        let ci = CIImage(cgImage: cropped).clampedToExtent()
         guard let f = CIFilter(name: "CIPixellate") else { return }
         f.setValue(ci, forKey: kCIInputImageKey)
         f.setValue(ann.blockPixels(scale: scaleFactor), forKey: kCIInputScaleKey)

@@ -10,6 +10,12 @@ All notable changes to Reticle are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- **Static masks land where they were set** in region, window and second-display captures, and
+  blur and pixelate masks are made from the content under them instead of its mirror image.
+- **Pixelated areas are solid to their edges.** The blocks at the edge could come out see-through
+  and leave a strip of the original readable, in static masks and in the Pixelate tool.
+
 ## [0.6.0] — 2026-12-30
 
 **0.5.0 stops at launch on every Mac, so it cannot update itself.** Download this version, or run

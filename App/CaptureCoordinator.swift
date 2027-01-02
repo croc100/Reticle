@@ -581,8 +581,11 @@ final class CaptureCoordinator: ObservableObject {
             if masks.isEmpty {
                 maskedImage = image
             } else {
+                // Masks are in absolute top-left screen points; `sourceRect` is an
+                // AppKit rect, measured from the bottom, so it is converted first.
                 maskedImage = try maskRenderer.render(
-                    image: image, masks: masks, scaleFactor: scaleFactor)
+                    image: image, masks: masks, scaleFactor: scaleFactor,
+                    sourceOrigin: ScreenGeometry.quartzRect(fromAppKit: sourceRect).origin)
             }
 
             // Ordered options array (for tasks that iterate in order)
