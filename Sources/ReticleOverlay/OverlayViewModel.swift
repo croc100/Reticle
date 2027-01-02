@@ -292,7 +292,9 @@ final class OverlayViewModel: ObservableObject {
 
     private func applyPixelate(baseCGImage: CGImage, absolutePixelRect: CGRect, scale: Float) -> CGImage? {
         guard let cropped = baseCGImage.cropping(toBottomLeft: absolutePixelRect) else { return nil }
-        let ci = CIImage(cgImage: cropped)
+        // Repeating the edge keeps the partial blocks there solid. Left alone they come
+        // out see-through, and a strip of what they should hide shows.
+        let ci = CIImage(cgImage: cropped).clampedToExtent()
         guard let filter = CIFilter(name: "CIPixellate") else { return nil }
         filter.setValue(ci, forKey: kCIInputImageKey)
         filter.setValue(max(scale, 2), forKey: kCIInputScaleKey)

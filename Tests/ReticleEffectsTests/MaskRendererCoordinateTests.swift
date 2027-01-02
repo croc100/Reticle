@@ -116,7 +116,44 @@ final class MaskRendererCoordinateTests: XCTestCase {
         XCTAssertGreaterThan(nearEdge.r, 150, "blur crop was not expanded; edges darkened")
     }
 
+    /// The block grid is centred on the mask, so a mask that is not a whole number of
+    /// blocks ends in partial ones. Those must be as solid as the rest: if they come out
+    /// see-through, a strip of what the mask hides stays readable along its edge.
+    func testPixelateIsSolidUpToItsEdges() throws {
+        let image = try makeStripedImage()
+        let rect = CGRect(x: 10, y: 10, width: 60, height: 40)
+        let mask = MaskRegion(rule: .rect(rect), style: .pixelate(blockSize: 16))
+
+        let out = try MaskRenderer().render(image: image, masks: [mask])
+
+        for y in 10..<50 {
+            var changes = 0
+            for x in 11..<70 {
+                let step = try abs(pixel(out, x: x, y: y).r - pixel(out, x: x - 1, y: y).r)
+                if step > 8 { changes += 1 }
+            }
+            // One change per block border at most; the stripes change at every pixel.
+            XCTAssertLessThanOrEqual(changes, 5, "the original shows through at row \(y)")
+        }
+    }
+
     // MARK: - Screen space → image space
+
+    /// A display left of and above the main one has a negative origin.
+    func testMaskOnADisplayWithANegativeOrigin() throws {
+        let image = try makeSplitImage()
+        let mask = MaskRegion(rule: .rect(CGRect(x: -1900, y: -1070, width: 10, height: 10)),
+                              style: .solidFill(red: 0, green: 1, blue: 0))
+
+        let out = try MaskRenderer().render(image: image, masks: [mask], scaleFactor: 2,
+                                            sourceOrigin: CGPoint(x: -1920, y: -1080))
+
+        // (20, 10) points into the display is pixel (40, 20).
+        XCTAssertGreaterThan(try pixel(out, x: 41, y: 21).g, 200)
+        XCTAssertGreaterThan(try pixel(out, x: 58, y: 38).g, 200)
+        XCTAssertLessThan(try pixel(out, x: 38, y: 18).g, 60)
+        XCTAssertLessThan(try pixel(out, x: 62, y: 42).g, 60)
+    }
 
     func testSourceOriginTranslatesScreenRectsIntoACrop() throws {
         // A 100×100 region capture whose top-left pixel is screen point (500, 300) —
@@ -233,6 +270,21 @@ final class MaskRendererCoordinateTests: XCTestCase {
         ctx.fill(CGRect(x: 0, y: height / 2, width: width, height: height - height / 2))
         ctx.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: width, height: height / 2))
+        return try XCTUnwrap(ctx.makeImage())
+    }
+
+    /// 100×100 of black and white columns, one pixel each.
+    private func makeStripedImage() throws -> CGImage {
+        let ctx = try XCTUnwrap(CGContext(
+            data: nil, width: 100, height: 100,
+            bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+        ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+        for x in stride(from: 0, to: 100, by: 2) { ctx.fill(CGRect(x: x, y: 0, width: 1, height: 100)) }
         return try XCTUnwrap(ctx.makeImage())
     }
 

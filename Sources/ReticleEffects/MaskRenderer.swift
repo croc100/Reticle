@@ -180,15 +180,18 @@ public struct MaskRenderer {
     /// Pixelates `rect` of `image`, where `rect` is top-left pixel space.
     private func applyPixelate(image: CGImage, rect: CGRect, blockSize: Float) -> CGImage? {
         guard let cropped = image.cropping(to: rect) else { return nil }
-        let ci = CIImage(cgImage: cropped)
+        let extent = CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height)
+        // Repeating the edge keeps the partial blocks there solid. Left alone they come
+        // out see-through, and a strip of what they should hide shows.
+        let ci = CIImage(cgImage: cropped).clampedToExtent()
         guard let filter = CIFilter(name: "CIPixellate") else { return nil }
         filter.setValue(ci, forKey: kCIInputImageKey)
         filter.setValue(max(blockSize, 2), forKey: kCIInputScaleKey)
         // Anchor the block grid to the crop's centre. Left at its default the grid centres
         // on (150, 150), which shifts blocks unpredictably for small regions.
-        filter.setValue(CIVector(x: ci.extent.midX, y: ci.extent.midY), forKey: kCIInputCenterKey)
+        filter.setValue(CIVector(x: extent.midX, y: extent.midY), forKey: kCIInputCenterKey)
         guard let output = filter.outputImage else { return nil }
-        return context.createCGImage(output, from: ci.extent)
+        return context.createCGImage(output, from: extent)
     }
 }
 
