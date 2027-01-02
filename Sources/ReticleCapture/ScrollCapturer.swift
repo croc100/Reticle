@@ -63,6 +63,10 @@ public final class ScrollCapturer {
     /// Rows at the bottom of a window that its rounded corners can reach, in pixels.
     private static let cornerRows = 60
 
+    /// Frames kept as bitmaps before the rest are compressed: about twelve of a
+    /// full-screen window on a Retina display.
+    private static let maximumBitmapBytes = 256 * 1024 * 1024
+
     // MARK: - Private state
 
     private let capturer = Capturer()
@@ -101,12 +105,15 @@ public final class ScrollCapturer {
 
         // Capture initial frame.
         //
-        // Only the latest frame is kept as a bitmap, to compare the next one with.
-        // The others wait as PNG, encoded while the page settles: a long page is
-        // some eighty Retina frames, which as bitmaps come to well over a gigabyte.
+        // A long page is some eighty Retina frames, which as bitmaps come to well over
+        // a gigabyte. Past a limit they wait as PNG, encoded while the page settles;
+        // shorter pages skip that, because decoding them again takes time at the end.
         var frames: [Task<CGImage, Never>] = []
+        var bitmapBytes = 0
         func keep(_ image: CGImage) {
-            frames.append(Task.detached(priority: .userInitiated) { Self.compact(image) })
+            bitmapBytes += image.bytesPerRow * image.height
+            let compacts = bitmapBytes > Self.maximumBitmapBytes
+            frames.append(Task.detached(priority: .userInitiated) { compacts ? Self.compact(image) : image })
         }
         var alignments: [FrameAlignment] = []
         let first = try await capturer.capture(mode: .window(CGWindowID(window.windowID)))

@@ -10,6 +10,12 @@ All notable changes to Reticle are documented here.
 
 ## [Unreleased]
 
+### Improved
+- **Captures no longer hold up the app to prepare an upload that is not wanted.** Every capture was
+  encoded a second time for uploading, even with no upload turned on.
+- **Saving a GIF no longer freezes the app.** The menu bar shows that it is being saved.
+- **Scroll captures of long pages use much less memory.**
+
 ## [0.6.2] — 2027-01-02
 
 ### Fixed
